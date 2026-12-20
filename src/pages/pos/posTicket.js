@@ -15,7 +15,10 @@ export function printPosTicket(sale) {
     <table class="line"><tr><td>Subtotal</td><td class="right">${money(sale.subtotal)}</td></tr><tr><td>Descuento</td><td class="right">${money(sale.discount)}</td></tr><tr class="total"><td>TOTAL</td><td class="right">${money(sale.total)}</td></tr></table>
     ${sale.payments.map(payment => `<p>${escape(methodLabel[payment.method] || payment.method)}: ${money(payment.amount)}<br>Recibido: ${money(payment.received)} · Vuelto: ${money(payment.change)}${payment.reference ? `<br>Ref.: ${escape(payment.reference)}` : ''}</p>`).join('')}
     ${sale.refunds.length ? `<div class="line"><strong>DEVOLUCIONES / ANULACIONES</strong>${sale.refunds.map(refund => `<p>${money(refund.amount)} · ${escape(methodLabel[refund.method])}<br>${escape(refund.reason)}<br>Ref.: ${escape(refund.id)}</p>`).join('')}</div>` : ''}
-    <footer class="line"><p>Conserva este ticket para consultas.<br>Gracias por tu compra.</p><p class="muted">Documento de control interno.<br>Sin emisión fiscal desde este POS.</p><button onclick="window.print()">Imprimir ticket</button></footer></body></html>`)
+    <footer class="line"><p>Conserva este ticket para consultas.<br>Gracias por tu compra.</p><p class="muted">Documento de control interno.<br>Sin emisión fiscal desde este POS.</p><button type="button">Imprimir ticket</button></footer></body></html>`)
   popup.document.close()
+  // La CSP de producción no permite handlers inline en el popup; el opener
+  // conecta el botón cuando el documento ya está cargado.
+  popup.document.querySelector('button')?.addEventListener('click', () => popup.print())
   return popup
 }

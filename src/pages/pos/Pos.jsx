@@ -56,6 +56,7 @@ function PosWorkspace({ user, token }) {
   const navigate = useNavigate(), location = useLocation()
   const section = location.pathname.split('/')[2] || 'venta'
   const scanner = useRef(null), scanQueue = useRef(Promise.resolve()), busyRef = useRef(false)
+  const autoLoadedOrder = useRef('')
   const [config, setConfig] = useState({ methods: [], allowMixed: true })
   const [operators, setOperators] = useState([])
   const [sessions, setSessions] = useState([]), [sales, setSales] = useState([])
@@ -152,6 +153,12 @@ function PosWorkspace({ user, token }) {
     draftId.current = crypto.randomUUID(); setRecoverable(null); setReviewRecovery(false)
     setCart([]); setLastIdentified(null); setCustomerOpen(false); setWebId(''); setWebOrder(null); setPendingSale(null); setDiscount('0.00'); setDiscountReason(''); setCustomer({ name: '', document: '' }); setPayments([newPayment(config.methods.some(method => method.key === 'cashOnDelivery') ? 'cashOnDelivery' : config.methods[0]?.key)]); setLastSale(null)
   }
+  const confirmDiscardDraft = (keepPendingId = null, keepWebId = null) => {
+    if (pendingSale?.id === keepPendingId) return true
+    if (keepWebId && webOrder?.id === keepWebId) return true
+    if (!cart.length && !webOrder && !pendingSale) return true
+    return window.confirm('Tienes una venta en curso. ¿Descartarla y continuar?')
+  }
   const recoverCart = async () => {
     if (!recoverable || attempt || recovering || !connected) return
     setRecovering(true)
@@ -187,7 +194,14 @@ function PosWorkspace({ user, token }) {
         try {
           const result = await api.pos.execute(path, body, token)
           clearAttempt(user.id, body.requestId); setAttempt(null)
-          if (result.items && result.payments) { reset(); setLastSale(result); setSelectedSale(result) }
+          if (result.items && result.payments) {
+            // Sólo una creación/confirmación de venta limpia el borrador actual.
+            // Cancelar un pendiente o registrar una devolución no debe borrar
+            // una venta que el cajero esté armando en paralelo.
+            const clearsDraft = path === '/sales' || /^\/sales\/[^/]+\/confirm$/.test(path)
+            if (clearsDraft) { reset(); setLastSale(result) }
+            setSelectedSale(result)
+          }
           notify(result.status === 'PENDING' ? 'Venta pendiente guardada. No se cobró ni se reservó stock.' : 'Operación registrada correctamente.', 'success')
           try { await refresh() } catch { notify('La operación quedó registrada, pero no se pudo actualizar el panel. Conserva su referencia y consulta el historial.', 'error') }
           return result
@@ -209,6 +223,7 @@ function PosWorkspace({ user, token }) {
   }
   const openPending = sale => {
     if (frozen) return
+    if (!confirmDiscardDraft(sale.id)) return
     reset(); setCustomerOpen(true); setPendingSale(sale); setCart(sale.items.map(line => ({ id: line.productId, name: line.name, sku: line.sku, price: String(line.unitPrice), quantity: line.quantity, stock: null })))
     setPayments(sale.payments.map(payment => ({ ...newPayment(payment.method), amount: String(payment.amount), received: String(payment.received), reference: payment.reference || '' })))
     setCustomer({ name: sale.customerName || '', document: sale.customerDocument || '' }); navigate('/pos')
@@ -218,13 +233,23 @@ function PosWorkspace({ user, token }) {
     if (frozen || loadingWebRef.current) return
     loadingWebRef.current = true; setLoadingWeb(true)
     try {
-      const order = await api.pos.webOrder((typeof selectedId === 'string' ? selectedId : webId).trim(), token)
+      const id = (typeof selectedId === 'string' ? selectedId : webId).trim()
+      const order = await api.pos.webOrder(id, token)
       if (order.posSale) { const sale = await api.pos.sale(order.posSale.id, token); if (sale.status === 'PENDING') openPending(sale); else { setSelectedSale(sale); navigate('/pos/ventas') }; return }
       if (!['PENDING', 'CONFIRMED'].includes(order.status)) return notify('Este pedido ya no está pendiente de pago.', 'error')
+      if (!confirmDiscardDraft(null, order.id)) return
       reset(); navigate('/pos', { replace: true }); setWebId(order.id); setCustomerOpen(true); setWebOrder(order); setCustomer({ name: `${order.customerNombre} ${order.customerApellido}`, document: '' }); setPayments([{ ...newPayment(config.methods[0]?.key), amount: String(order.total) }])
     } catch (error) { notify(error.message, 'error') }
     finally { loadingWebRef.current = false; setLoadingWeb(false) }
   }
+  useEffect(() => {
+    const orderId = new URLSearchParams(location.search).get('order') || ''
+    if (!orderId) { autoLoadedOrder.current = ''; return }
+    if (webId !== orderId) setWebId(orderId)
+    if (!config.methods.length || frozen || autoLoadedOrder.current === orderId) return
+    autoLoadedOrder.current = orderId
+    void loadWeb(orderId)
+  }, [location.search, config.methods.length, frozen, token])
   const submitRefund = () => {
     if (!cash || !selectedSale) return notify('Abre tu caja para registrar el reembolso.', 'error')
     const items = selectedSale.items.flatMap(line => {

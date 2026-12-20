@@ -103,6 +103,7 @@ model User {
   reviews ProductReview[] @relation("ReviewAuthor")
   moderatedReviews ProductReview[] @relation("ReviewModerator")
   reviewVotes ReviewHelpfulVote[]
+  shipments Shipment[] @relation("ShipmentCreator")
 
   @@map("users")
 }
@@ -871,4 +872,43 @@ model OrderEmailDelivery {
   @@unique([orderId, status], map: "order_email_deliveries_order_status_key")
   @@index([state, createdAt, id], map: "order_email_deliveries_state_created_idx")
   @@map("order_email_deliveries")
+}
+
+// ---------------------------------------------------------------------
+// Envíos por agencia
+// ---------------------------------------------------------------------
+
+enum ShipmentStatus {
+  PENDING
+  DELIVERED
+}
+
+model CourierCompany {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  createdAt DateTime   @default(now())
+  shipments Shipment[]
+
+  @@map("courier_companies")
+}
+
+model Shipment {
+  id            String          @id @default(cuid())
+  companyId     String?
+  company       CourierCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  companyName   String
+  recipientName String
+  destination   String
+  agencyAddress String?
+  code          String          @unique
+  status        ShipmentStatus  @default(PENDING)
+  createdById   String?
+  createdBy     User?           @relation("ShipmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime        @default(now())
+  deliveredAt   DateTime?
+
+  @@index([status, deliveredAt])
+  @@index([companyId])
+  @@index([createdAt])
+  @@map("shipments")
 }

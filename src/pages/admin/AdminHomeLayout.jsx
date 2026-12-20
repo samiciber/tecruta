@@ -53,7 +53,7 @@ function SourceEditor({ source, categories, brands, onChange, onRemove, canRemov
   const choices = source.kind === 'category' ? categories : source.kind === 'brand' ? brands : []
   const updateKind = (kind) => {
     const next = sourceFor(kind, categories, brands)
-    onChange({ ...source, ...next, id: source.id })
+    onChange({ ...next, id: source.id, ...(source.href ? { href: source.href } : {}) })
   }
   const updateSlug = (slug) => {
     const option = choices.find((item) => item.slug === slug)

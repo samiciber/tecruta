@@ -384,6 +384,9 @@ adminContentRouter.patch(
   asyncHandler(async (req, res) => {
     const existing = await prisma.navItem.findUnique({ where: { id: req.params.id } })
     if (!existing) throw httpError(404, 'Ítem no encontrado.')
+      const nextType = req.body.type ?? existing.type
+      const nextLabel = req.body.label ?? existing.label
+      if (['LINK', 'HEADING'].includes(nextType) && !String(nextLabel || '').trim()) throw httpError(400, 'El texto es obligatorio.')
     const data = { ...req.body }
     if ('href' in data) data.href = orNull(data.href) ?? null
     if ('parentId' in data && data.parentId) {

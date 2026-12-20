@@ -1,18 +1,28 @@
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import express from '../node_modules/express/index.js'
 import { validateRuntimeEnv } from '../src/lib/runtimeConfig.js'
 
 // Synthetic configuration only. dotenv cannot load a developer's .env.
-process.env.DOTENV_CONFIG_PATH = '/dev/null'
+const emptyDotenvDir = mkdtempSync(join(tmpdir(), 'tecruta-lote5-'))
+const emptyDotenv = join(emptyDotenvDir, '.env')
+writeFileSync(emptyDotenv, '')
+process.env.DOTENV_CONFIG_PATH = emptyDotenv
 process.env.NODE_ENV = 'test'
 process.env.JWT_SECRET = 'qa-synthetic-secret-not-for-deployment'
 process.env.DATABASE_URL = 'postgresql://qa@127.0.0.1:1/qa'
 process.env.CORS_ORIGIN = 'https://qa.example.invalid'
+// @prisma/client también intenta cargar server/.env; una clave ya definida
+// (aunque sea vacía) impide que el .env local inyecte CORS_ORIGINS.
+process.env.CORS_ORIGINS = ''
 process.env.TRUST_PROXY = '1'
 const valid = { ...process.env, NODE_ENV: 'production' }
 const { createApp } = await import('../src/index.js')
+after(() => rmSync(emptyDotenvDir, { recursive: true, force: true }))
 
 test('production reports every missing variable by name without leaking other values', () => {
   for (const name of ['JWT_SECRET', 'DATABASE_URL', 'CORS_ORIGIN']) {
@@ -38,7 +48,7 @@ test('production rejects malformed database URLs and CORS paths, lists and crede
 test('actual production entry point fails before listening when required configuration is missing', () => {
   assert.throws(() => execFileSync(process.execPath, ['src/index.js'], {
     cwd: new URL('../', import.meta.url), encoding: 'utf8', stdio: 'pipe', timeout: 10000,
-    env: { ...process.env, NODE_ENV: 'production', JWT_SECRET: '', DATABASE_URL: '', CORS_ORIGIN: '', PORT: '0' },
+    env: { ...process.env, NODE_ENV: 'production', JWT_SECRET: '', DATABASE_URL: '', CORS_ORIGIN: '', CORS_ORIGINS: '', PORT: '0' },
   }), error => {
     assert.equal(error.status, 1)
     assert.match(error.stderr, /Configuración de producción incompleta: JWT_SECRET, DATABASE_URL, CORS_ORIGIN/)

@@ -13,10 +13,14 @@ export const cartRouter = Router()
 // persistir en la BD un carrito que no está atado a ninguna cuenta.
 cartRouter.use(requireAuth)
 
-async function getOrCreateCart(userId) {
-  const existing = await prisma.cart.findUnique({ where: { userId }, include: { items: true } })
+function productNotFound() {
+  return Object.assign(new Error('Producto no encontrado.'), { status: 404 })
+}
+
+async function getOrCreateCart(tx, userId) {
+  const existing = await tx.cart.findUnique({ where: { userId }, include: { items: true } })
   if (existing) return existing
-  return prisma.cart.create({ data: { userId }, include: { items: true } })
+  return tx.cart.create({ data: { userId }, include: { items: true } })
 }
 
 // Mismo shape que los "entries" que ya manejaba el carrito en
@@ -27,24 +31,36 @@ function serializeCart(cart) {
   return { items: cart.items.map((it) => ({ productId: it.productId, quantity: it.quantity })) }
 }
 
+// Serializa todas las operaciones del carrito de un usuario. Sin este lock,
+// dos POST /items concurrentes pueden leer la misma cantidad y perder una
+// unidad, y dos primeras peticiones pueden chocar al crear el carrito (P2002).
+async function withCartLock(userId, work) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`cart:${userId}`}, 0))`
+    const cart = await getOrCreateCart(tx, userId)
+    await work(tx, cart)
+    return serializeCart(await getOrCreateCart(tx, userId))
+  }, { maxWait: 5000, timeout: 10000 })
+}
+
 // Suma `quantity` al item existente (o lo crea), respetando el stock
 // disponible del producto. Devuelve la cantidad final (puede ser 0 si no
-// hay stock).
-async function upsertCartItem(cart, productId, quantityToAdd) {
-  const product = await prisma.product.findUnique({ where: { id: productId } })
+// hay stock). Debe llamarse dentro de withCartLock.
+async function upsertCartItem(tx, cartId, productId, quantityToAdd) {
+  const product = await tx.product.findUnique({ where: { id: productId } })
   if (!product) return { error: 'PRODUCT_NOT_FOUND' }
 
-  const existing = cart.items.find((it) => it.productId === productId)
+  const existing = await tx.cartItem.findUnique({ where: { cartId_productId: { cartId, productId } } })
   const nextQty = Math.min((existing?.quantity || 0) + Math.floor(quantityToAdd), Math.max(product.stock, 0))
 
   if (nextQty <= 0) {
-    await prisma.cartItem.deleteMany({ where: { cartId: cart.id, productId } })
+    await tx.cartItem.deleteMany({ where: { cartId, productId } })
     return { quantity: 0 }
   }
 
-  await prisma.cartItem.upsert({
-    where: { cartId_productId: { cartId: cart.id, productId } },
-    create: { cartId: cart.id, productId, quantity: nextQty },
+  await tx.cartItem.upsert({
+    where: { cartId_productId: { cartId, productId } },
+    create: { cartId, productId, quantity: nextQty },
     update: { quantity: nextQty },
   })
   return { quantity: nextQty }
@@ -54,8 +70,8 @@ async function upsertCartItem(cart, productId, quantityToAdd) {
 cartRouter.get(
   '/',
   asyncHandler(async (req, res) => {
-    const cart = await getOrCreateCart(req.user.id)
-    res.json(serializeCart(cart))
+    const cart = await withCartLock(req.user.id, async () => {})
+    res.json(cart)
   }),
 )
 
@@ -68,14 +84,11 @@ cartRouter.post(
   asyncHandler(async (req, res) => {
     const { productId, quantity } = req.body || {}
 
-    const cart = await getOrCreateCart(req.user.id)
-    const result = await upsertCartItem(cart, productId, quantity)
-    if (result.error === 'PRODUCT_NOT_FOUND') {
-      return res.status(404).json({ error: 'Producto no encontrado.' })
-    }
-
-    const fresh = await getOrCreateCart(req.user.id)
-    res.json(serializeCart(fresh))
+    const cart = await withCartLock(req.user.id, async (tx, current) => {
+      const result = await upsertCartItem(tx, current.id, productId, quantity)
+      if (result.error === 'PRODUCT_NOT_FOUND') throw productNotFound()
+    })
+    res.json(cart)
   }),
 )
 
@@ -89,27 +102,26 @@ cartRouter.patch(
     const { productId } = req.params
     const { quantity } = req.body || {}
 
-    const cart = await getOrCreateCart(req.user.id)
+    const cart = await withCartLock(req.user.id, async (tx, current) => {
+      if (quantity <= 0) {
+        await tx.cartItem.deleteMany({ where: { cartId: current.id, productId } })
+        return
+      }
 
-    if (quantity <= 0) {
-      await prisma.cartItem.deleteMany({ where: { cartId: cart.id, productId } })
-    } else {
-      const product = await prisma.product.findUnique({ where: { id: productId } })
-      if (!product) return res.status(404).json({ error: 'Producto no encontrado.' })
+      const product = await tx.product.findUnique({ where: { id: productId } })
+      if (!product) throw productNotFound()
       const clamped = Math.min(Math.floor(quantity), Math.max(product.stock, 0))
       if (clamped <= 0) {
-        await prisma.cartItem.deleteMany({ where: { cartId: cart.id, productId } })
+        await tx.cartItem.deleteMany({ where: { cartId: current.id, productId } })
       } else {
-        await prisma.cartItem.upsert({
-          where: { cartId_productId: { cartId: cart.id, productId } },
-          create: { cartId: cart.id, productId, quantity: clamped },
+        await tx.cartItem.upsert({
+          where: { cartId_productId: { cartId: current.id, productId } },
+          create: { cartId: current.id, productId, quantity: clamped },
           update: { quantity: clamped },
         })
       }
-    }
-
-    const fresh = await getOrCreateCart(req.user.id)
-    res.json(serializeCart(fresh))
+    })
+    res.json(cart)
   }),
 )
 
@@ -117,10 +129,10 @@ cartRouter.patch(
 cartRouter.delete(
   '/items/:productId',
   asyncHandler(async (req, res) => {
-    const cart = await getOrCreateCart(req.user.id)
-    await prisma.cartItem.deleteMany({ where: { cartId: cart.id, productId: req.params.productId } })
-    const fresh = await getOrCreateCart(req.user.id)
-    res.json(serializeCart(fresh))
+    const cart = await withCartLock(req.user.id, async (tx, current) => {
+      await tx.cartItem.deleteMany({ where: { cartId: current.id, productId: req.params.productId } })
+    })
+    res.json(cart)
   }),
 )
 
@@ -129,9 +141,10 @@ cartRouter.delete(
 cartRouter.delete(
   '/',
   asyncHandler(async (req, res) => {
-    const cart = await getOrCreateCart(req.user.id)
-    await prisma.cartItem.deleteMany({ where: { cartId: cart.id } })
-    res.json({ items: [] })
+    const cart = await withCartLock(req.user.id, async (tx, current) => {
+      await tx.cartItem.deleteMany({ where: { cartId: current.id } })
+    })
+    res.json(cart)
   }),
 )
 
@@ -144,18 +157,12 @@ cartRouter.post(
   '/merge',
   validate(mergeCartSchema),
   asyncHandler(async (req, res) => {
-    const items = req.body.items
-    let cart = await getOrCreateCart(req.user.id)
-
-    for (const entry of items) {
-      if (!entry?.productId || !Number.isFinite(entry.quantity) || entry.quantity <= 0) continue
-      await upsertCartItem(cart, entry.productId, entry.quantity)
-      // Refrescamos el cart en memoria para que el siguiente item del
-      // loop vea las cantidades ya actualizadas (por si el invitado tenía
-      // el mismo producto repetido, aunque no debería pasar).
-      cart = await getOrCreateCart(req.user.id)
-    }
-
-    res.json(serializeCart(cart))
+    const cart = await withCartLock(req.user.id, async (tx, current) => {
+      for (const entry of req.body.items) {
+        if (!entry?.productId || !Number.isFinite(entry.quantity) || entry.quantity <= 0) continue
+        await upsertCartItem(tx, current.id, entry.productId, entry.quantity)
+      }
+    })
+    res.json(cart)
   }),
 )

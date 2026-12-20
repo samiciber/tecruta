@@ -4,6 +4,8 @@ import { useAuth } from '../../hooks/useAuth.js'
 import { invalidate } from '../../hooks/useCachedResource.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { Check, EmptyRow, Field, SectionHeader, readFileAsDataUrl } from '../../components/admin/adminUi.jsx'
+import { RASTER_IMAGE_ACCEPT, imageFileError } from '../../utils/imageUpload.js'
+import { useUnsavedContent } from '../../hooks/useUnsavedContent.js'
 
 function BrandRow({ brand, token, onChanged, onDeleted }) {
   const toast = useContext(ToastContext)
@@ -13,6 +15,7 @@ function BrandRow({ brand, token, onChanged, onDeleted }) {
   useEffect(() => setDraft(brand), [brand])
 
   const dirty = ['name', 'slug', 'logo', 'featured', 'featuredPosition', 'visible'].some((k) => (draft[k] ?? '') !== (brand[k] ?? ''))
+  useUnsavedContent(dirty)
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }))
 
   const save = async () => {
@@ -54,6 +57,8 @@ function BrandRow({ brand, token, onChanged, onDeleted }) {
 
   const upload = async (file) => {
     if (!file) return
+    const invalid = imageFileError(file)
+    if (invalid) return toast?.showToast(invalid, 'error')
     try {
       const { url } = await api.admin.uploadImage(await readFileAsDataUrl(file), token)
       set({ logo: url })
@@ -95,7 +100,7 @@ function BrandRow({ brand, token, onChanged, onDeleted }) {
         </Field>
         <label className="btn-secondary mt-4 cursor-pointer px-4 py-2 text-xs">
           Subir
-          <input type="file" accept="image/*" className="sr-only" onChange={(e) => upload(e.target.files?.[0])} />
+          <input type="file" accept={RASTER_IMAGE_ACCEPT} className="sr-only" onChange={(e) => upload(e.target.files?.[0])} />
         </label>
         <span className="mt-4 text-xs text-ink-soft dark:text-paper/50">{brand.productCount ?? 0} producto(s)</span>
         <div className="mt-4 ml-auto flex gap-2">

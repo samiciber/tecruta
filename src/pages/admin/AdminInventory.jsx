@@ -66,6 +66,14 @@ function localDateToIso(date, end = false) {
   return new Date(`${date}T${end ? '23:59:59.999' : '00:00:00.000'}-05:00`).toISOString()
 }
 
+function localDateTimeToLimaIso(value) {
+  if (!value) return undefined
+  const withSeconds = value.length === 16 ? `${value}:00` : value
+  const date = new Date(`${withSeconds}-05:00`)
+  if (Number.isNaN(date.getTime())) throw new Error('La fecha del movimiento no es válida.')
+  return date.toISOString()
+}
+
 function Panel({ children, className = '', id }) {
   return <section id={id} className={`rounded-xl2 border border-paper-line bg-paper-surface p-4 dark:border-night-line dark:bg-night-surface sm:p-5 ${className}`}>{children}</section>
 }
@@ -229,7 +237,7 @@ export default function AdminInventory() {
         productId: selectedProduct.id,
         quantity: Number(movementDraft.quantity),
         unitCost: movementDraft.unitCost === '' ? null : Number(movementDraft.unitCost),
-        occurredAt: movementDraft.occurredAt ? new Date(movementDraft.occurredAt).toISOString() : undefined,
+    occurredAt: localDateTimeToLimaIso(movementDraft.occurredAt),
       }
       await api.inventory.createMovement(payload, token)
       draftRequestId.current = crypto.randomUUID()
@@ -292,7 +300,7 @@ export default function AdminInventory() {
       anchor.href = url
       anchor.download = 'kardex-tecruta.csv'
       anchor.click()
-      URL.revokeObjectURL(url)
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (error) {
       toast?.showToast(error.message, 'error')
     }
@@ -595,13 +603,13 @@ export default function AdminInventory() {
             <tbody>
               {movements.map(movement => (
                 <tr key={movement.id} className="border-t border-paper-line align-top dark:border-night-line">
-                  <td className="whitespace-nowrap px-3 py-2 text-xs text-ink-soft dark:text-paper/60">{new Date(movement.occurredAt).toLocaleString('es-PE')}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-xs text-ink-soft dark:text-paper/60">{new Date(movement.occurredAt).toLocaleString('es-PE', { timeZone: 'America/Lima' })}</td>
                   <td className="px-3 py-2"><span className="font-medium text-ink dark:text-paper">{movement.product.name}</span><span className="block font-mono text-xs text-ink-soft dark:text-paper/50">{movement.product.sku || '—'}</span></td>
                   <td className="px-3 py-2 text-ink dark:text-paper">{TYPE_LABEL[movement.type]}<span className="block text-xs text-ink-soft dark:text-paper/50">{movement.direction === 'IN' ? 'Entrada' : 'Salida'}</span></td>
                   <td className="max-w-[240px] px-3 py-2 text-ink-soft dark:text-paper/60">{movement.reason}<span className="block text-xs">{movement.reference || movement.supplier || '—'}</span>{movement.reversalOf && <span className="block text-xs text-route">Revierte {movement.reversalOf.id}</span>}</td>
                   <td className={`px-3 py-2 text-right font-mono font-semibold ${movement.direction === 'IN' ? 'text-signal-green' : 'text-signal-red'}`}>{movement.direction === 'IN' ? '+' : '−'}{movement.quantity}</td>
                   <td className="px-3 py-2 text-right font-mono font-bold text-ink dark:text-paper">{movement.balanceAfter ?? '—'}</td>
-                  <td className="px-3 py-2 text-xs text-ink-soft dark:text-paper/60">{movement.createdBy ? `${movement.createdBy.nombre} ${movement.createdBy.apellido}` : 'Sistema'}</td>
+              <td className="px-3 py-2 text-xs text-ink-soft dark:text-paper/60">{movement.createdBy ? `${movement.createdBy.nombre} ${movement.createdBy.apellido}` : movement.type === 'WEB_ORDER' ? 'Cliente web' : 'Sistema'}</td>
                   {canManage && <td className="px-3 py-2">{!['INITIAL_BALANCE', 'REVERSAL', 'WEB_ORDER', 'WEB_CANCELLATION', 'POS_SALE', 'POS_RETURN'].includes(movement.type) && !movement.sourceKey?.startsWith('pos-') && !movement.reversals?.length && <button type="button" disabled={busy} onClick={() => handleReverse(movement)} className="text-xs font-semibold text-route hover:underline">Revertir</button>}</td>}
                 </tr>
               ))}

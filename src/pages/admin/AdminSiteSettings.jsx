@@ -4,6 +4,8 @@ import { useAuth } from '../../hooks/useAuth.js'
 import { invalidate } from '../../hooks/useCachedResource.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { Check, Field, SectionHeader } from '../../components/admin/adminUi.jsx'
+import { CONTENT_URL_ERROR, isSafeContentUrl } from '../../utils/contentUrl.js'
+import { useUnsavedContent } from '../../hooks/useUnsavedContent.js'
 
 const DEFAULT_PROMO = { label: '', href: '/catalogo', visible: true }
 // Mismos valores/orden que el pie de /carrito (los íconos van fijos por posición).
@@ -14,7 +16,7 @@ export const DEFAULT_CART_FOOTER = [
   { label: 'Información de garantía', href: '/ayuda#garantia' },
   { label: 'Métodos de pago', href: '/ayuda#pagos' },
 ]
-const validHref = (h) => /^(\/|https?:\/\/)/.test(h)
+const validHref = isSafeContentUrl
 
 export default function AdminSiteSettings() {
   const { token } = useAuth()
@@ -58,7 +60,7 @@ export default function AdminSiteSettings() {
   }, [load])
 
   const dirty = saved && JSON.stringify(saved) !== JSON.stringify(promo)
-  const hrefOk = /^(\/|https?:\/\/)/.test(promo.href)
+  const hrefOk = isSafeContentUrl(promo.href)
 
   const save = async (e) => {
     e.preventDefault()
@@ -96,6 +98,7 @@ export default function AdminSiteSettings() {
   }
 
   const footerDirty = JSON.stringify(footerSaved) !== JSON.stringify(footer)
+  useUnsavedContent(Boolean(dirty || carouselDirty || footerDirty))
   const footerOk = footer.every((l) => l.label.trim() && validHref(l.href))
   const saveFooter = async (e) => {
     e.preventDefault()
@@ -134,7 +137,7 @@ export default function AdminSiteSettings() {
             </Field>
             <Field label="Enlace (ej. /catalogo o https://…)">
               <input className="input-tr" value={promo.href} onChange={(e) => setPromo({ ...promo, href: e.target.value })} aria-invalid={!hrefOk} />
-              {!hrefOk && <span className="text-signal-red">Debe empezar con «/» o «https://».</span>}
+              {!hrefOk && <span className="text-signal-red">{CONTENT_URL_ERROR}</span>}
             </Field>
             <Check label="Visible" checked={promo.visible} onChange={(v) => setPromo({ ...promo, visible: v })} />
           </div>

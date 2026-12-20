@@ -46,8 +46,10 @@ inventoryRouter.get('/operators', canReadInventory, asyncHandler(async (_req, re
   const users = await prisma.user.findMany({
     where: { OR: [
       { role: { in: ['ADMIN', 'WAREHOUSE', 'CASHIER'] } },
-      { inventoryMovements: { some: { status: 'CONFIRMED' } } },
-      { confirmedInventoryMovements: { some: { status: 'CONFIRMED' } } },
+      // Conserva personal degradado con historial operativo, pero no
+      // convierte a clientes con pedidos web en supuestos "operadores".
+      { inventoryMovements: { some: { status: 'CONFIRMED', type: { not: 'WEB_ORDER' } } } },
+      { confirmedInventoryMovements: { some: { status: 'CONFIRMED', type: { not: 'WEB_ORDER' } } } },
     ] },
     orderBy: [{ apellido: 'asc' }, { nombre: 'asc' }],
     select: { id: true, nombre: true, apellido: true, role: true },
@@ -136,10 +138,16 @@ const movementWhere = filters => ({
 })
 const movementInclude = {
   product: { select: { id: true, name: true, sku: true } },
-  createdBy: { select: { id: true, nombre: true, apellido: true } },
-  confirmedBy: { select: { id: true, nombre: true, apellido: true } },
+  createdBy: { select: { id: true, nombre: true, apellido: true, role: true } },
+  confirmedBy: { select: { id: true, nombre: true, apellido: true, role: true } },
   reversalOf: { select: { id: true } },
   reversals: { select: { id: true } },
+}
+
+function visibleMovementActors(movement, viewerRole) {
+  if (viewerRole === 'ADMIN') return movement
+  const safeUser = user => user && user.role !== 'CUSTOMER' ? user : null
+  return { ...movement, createdBy: safeUser(movement.createdBy), confirmedBy: safeUser(movement.confirmedBy) }
 }
 
 inventoryRouter.get('/movements', canReadInventory, asyncHandler(async (req, res) => {
@@ -158,7 +166,7 @@ inventoryRouter.get('/movements', canReadInventory, asyncHandler(async (req, res
     prisma.inventoryMovement.count({ where }),
   ])
   res.json({
-    rows: rows.map(row => ({ ...row, unitCost: row.unitCost === null ? null : Number(row.unitCost) })),
+    rows: rows.map(row => ({ ...visibleMovementActors(row, req.user.role), unitCost: row.unitCost === null ? null : Number(row.unitCost) })),
     total,
     page,
     pageSize,
@@ -185,12 +193,13 @@ inventoryRouter.get('/movements/export.csv', canReadInventory, asyncHandler(asyn
     take: 50001,
   })
   if (rows.length > 50000) return res.status(422).json({ error: 'La exportación supera 50 000 movimientos. Reduce el intervalo de fechas o filtra por producto.' })
+  const visibleRows = rows.map(row => visibleMovementActors(row, req.user.role))
   const quote = value => {
     const text = String(value ?? '')
     return `"${(/^[=+@\-\t\r\n]/.test(text) ? "'" + text : text).replaceAll('"', '""')}"`
   }
   const header = ['fecha', 'producto', 'sku', 'tipo', 'direccion', 'cantidad', 'saldo', 'motivo', 'referencia', 'proveedor', 'costo_unitario', 'usuario', 'confirmado_por', 'reversion_de']
-  const lines = rows.map(row => [
+  const lines = visibleRows.map(row => [
     row.occurredAt.toISOString(),
     row.product.name,
     row.product.sku,

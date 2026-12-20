@@ -2,6 +2,7 @@ import React from 'react'
 import { Link } from 'react-router-dom'
 import { UserCircle } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth.js'
+import { isExternalContentUrl } from '../../utils/contentUrl.js'
 
 // Invitación de acceso para visitantes; no anuncia condiciones comerciales.
 export default function GuestStrip({ message = 'Accede a tu cuenta para consultar y gestionar tus pedidos.', buttonLabel = 'Acceder a mi cuenta', href = '/iniciar-sesion' }) {
@@ -16,7 +17,9 @@ export default function GuestStrip({ message = 'Accede a tu cuenta para consulta
             <p className="text-base font-medium text-ink dark:text-paper sm:text-lg">{message}</p>
           </div>
         </div>
-        <Link to={href} className="shrink-0 rounded-md bg-header px-8 py-3 text-sm font-bold text-white hover:bg-header-band">{buttonLabel}</Link>
+        {isExternalContentUrl(href)
+          ? <a href={href} target="_blank" rel="noopener noreferrer" className="shrink-0 rounded-md bg-header px-8 py-3 text-sm font-bold text-white hover:bg-header-band">{buttonLabel}</a>
+          : <Link to={href} className="shrink-0 rounded-md bg-header px-8 py-3 text-sm font-bold text-white hover:bg-header-band">{buttonLabel}</Link>}
       </div>
     </section>
   )

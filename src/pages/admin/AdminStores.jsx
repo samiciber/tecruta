@@ -4,6 +4,7 @@ import { useAuth } from '../../hooks/useAuth.js'
 import { invalidate } from '../../hooks/useCachedResource.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { Check, EmptyRow, Field, SectionHeader } from '../../components/admin/adminUi.jsx'
+import { useUnsavedContent } from '../../hooks/useUnsavedContent.js'
 
 const EMPTY = { name: '', address1: '', address2: '', city: '', postalCode: '', opensAt: '', active: true, isDefault: false }
 
@@ -23,6 +24,10 @@ function StoreForm({ initial, submitLabel, busy, onSubmit, onDelete }) {
   useEffect(() => {
     if (initial) setS({ ...EMPTY, ...initial, address2: initial.address2 ?? '', postalCode: initial.postalCode ?? '', opensAt: initial.opensAt ?? '' })
   }, [initial])
+  const baseline = initial
+    ? { ...EMPTY, ...initial, address2: initial.address2 ?? '', postalCode: initial.postalCode ?? '', opensAt: initial.opensAt ?? '' }
+    : EMPTY
+  useUnsavedContent(JSON.stringify(s) !== JSON.stringify(baseline))
   const set = (patch) => setS((v) => ({ ...v, ...patch }))
   const valid = s.name.trim() && s.address1.trim() && s.city.trim()
 
@@ -84,7 +89,13 @@ export default function AdminStores() {
     setLoading(true)
     setError('')
     try {
-      setStores(await api.admin.getStores(token))
+      const next = await api.admin.getStores(token)
+      // Conserva la referencia de las filas sin cambios para no resetear
+      // borradores de otros formularios al guardar uno.
+      setStores(current => next.map(row => {
+        const previous = current.find(item => item.id === row.id)
+        return previous && JSON.stringify(previous) === JSON.stringify(row) ? previous : row
+      }))
     } catch (err) {
       setError(err.message)
     } finally {
@@ -104,8 +115,10 @@ export default function AdminStores() {
       invalidate('stores')
       await load()
       toast?.showToast(okMsg, 'success')
+      return true
     } catch (err) {
       toast?.showToast(err.message, 'error')
+      return false
     } finally {
       setBusyId(null)
     }
@@ -142,7 +155,7 @@ export default function AdminStores() {
         <StoreForm
           submitLabel="Agregar tienda"
           busy={busyId === 'new'}
-          onSubmit={(payload, reset) => run('new', () => api.admin.createStore(payload, token), 'Tienda creada.').then(reset)}
+          onSubmit={(payload, reset) => run('new', () => api.admin.createStore(payload, token), 'Tienda creada.').then(ok => { if (ok) reset() })}
         />
       </div>
     </section>

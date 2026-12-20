@@ -5,6 +5,7 @@ import { useAuth } from '../../hooks/useAuth.js'
 import { invalidate } from '../../hooks/useCachedResource.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { Check, EmptyRow, Field, SectionHeader } from '../../components/admin/adminUi.jsx'
+import { useUnsavedContent } from '../../hooks/useUnsavedContent.js'
 
 export default function AdminPopularSearches() {
   const { token } = useAuth()
@@ -30,6 +31,7 @@ export default function AdminPopularSearches() {
   useEffect(() => {
     load()
   }, [load])
+  useUnsavedContent(Object.keys(edits).length > 0)
 
   const fail = (err) => toast?.showToast(err.message, 'error')
 

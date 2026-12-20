@@ -36,7 +36,7 @@ export async function consumeCode(tx, user, purpose, code, now) {
     return false
   }
   await tx.user.update({ where: { id: user.id }, data: {
-    [f.old]: null, [f.hash]: null, [f.expires]: null, [f.attempts]: 0, [f.locked]: null,
+    [f.old]: null, [f.hash]: null, [f.expires]: null, [f.attempts]: 0, [f.locked]: null, [f.sent]: null,
   } })
   return true
 }

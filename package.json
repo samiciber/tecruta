@@ -20,6 +20,7 @@
     "preview:local": "node scripts/preview-panel-local.mjs",
     "test:panel": "node --test server/prisma/tests/staff-system.test.mjs",
     "test:staff": "node --test server/prisma/tests/staff-system.test.mjs",
+    "test:shipments": "node --test server/prisma/tests/shipments.test.mjs",
     "qa:staff-ui": "node scripts/verify-staff-system-ui.mjs",
     "qa:panel-ui": "node scripts/verify-staff-system-ui.mjs",
     "qa:workspace-ui": "node scripts/verify-panel-workspace-ui.mjs",

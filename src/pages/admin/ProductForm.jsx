@@ -1,8 +1,9 @@
-import React, { useContext, useId, useState } from 'react'
+import React, { useContext, useEffect, useId, useRef, useState } from 'react'
 import { Plus, X, Upload, Loader2 } from 'lucide-react'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { useAuth } from '../../hooks/useAuth.js'
 import { api } from '../../services/api.js'
+import { useUnsavedContent } from '../../hooks/useUnsavedContent.js'
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024 // 5MB — de sobra para una foto de producto
 const MAX_MODEL_BYTES = 15 * 1024 * 1024 // 15MB — techo duro; lo ideal es 2-3MB comprimido
@@ -89,6 +90,15 @@ export default function ProductForm({ categories, initialValues, submitting, onS
   const isCreate = !initialValues
   const [form, setForm] = useState(() => initialValues ?? { ...emptyValues, category: categories[0]?.slug || '' })
   const [tagInput, setTagInput] = useState('')
+  const initialSnapshot = initialValues ? JSON.stringify(initialValues) : ''
+  const initialSnapshotRef = useRef(initialSnapshot)
+  useEffect(() => {
+    if (initialSnapshot === initialSnapshotRef.current) return
+    initialSnapshotRef.current = initialSnapshot
+    if (initialValues) setForm(initialValues)
+  }, [initialSnapshot, initialValues])
+  const baseline = initialValues ?? { ...emptyValues, category: categories[0]?.slug || '' }
+  useUnsavedContent(JSON.stringify(form) !== JSON.stringify(baseline))
   // null cuando no hay ninguna subida en curso; si no, el identificador de
   // la fila que se está subiendo ('main' para la imagen principal, o el
   // índice del array `images`).

@@ -7,8 +7,10 @@ import { invalidate } from '../../hooks/useCachedResource.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { Check, EmptyRow, Field, SectionHeader } from '../../components/admin/adminUi.jsx'
 import { DEFAULT_BRANDS_LABEL, DEFAULT_MENU_TEXTS } from '../../components/layout/header/entries.js'
+import { isSafeContentUrl } from '../../utils/contentUrl.js'
+import { useUnsavedContent } from '../../hooks/useUnsavedContent.js'
 
-const validHref = (h) => /^(\/|https?:\/\/)/.test((h || '').trim())
+const validHref = (h) => isSafeContentUrl((h || '').trim())
 const TYPE_BADGE = { brands: 'Marcas', category: 'Categoría', custom: 'Personalizada' }
 
 // Filas guardadas + categorías raíz que aún no tienen fila (al final, en el orden
@@ -64,6 +66,7 @@ export default function AdminMenu() {
   const dirty = JSON.stringify(toPayload(rows)) !== JSON.stringify(toPayload(saved))
   const bad = rows.some((r) => r.type === 'custom' && (!r.label.trim() || !validHref(r.href))) || rows.some((r) => r.type === 'category' && r.href && !validHref(r.href))
   const textsDirty = JSON.stringify(texts) !== JSON.stringify(textsSaved)
+  useUnsavedContent(Boolean(dirty || textsDirty))
   const textsOk = texts.exploreTemplate.trim() && texts.allBrandsLabel.trim()
 
   const patch = (id, data) => setRows((l) => l.map((r) => (r.id === id ? { ...r, ...data } : r)))

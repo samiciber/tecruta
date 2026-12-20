@@ -12,6 +12,7 @@ import { useNav } from '../../hooks/useSiteContent.js'
 import { useCart } from '../../hooks/useCart.js'
 import { storeConfig } from '../../config/storeConfig.js'
 import { ShopTopStrip } from './ShopInformation.jsx'
+import { isExternalContentUrl } from '../../utils/contentUrl.js'
 
 // Pasa a ocultarse al bajar (solo escritorio) después de estos píxeles.
 const HIDE_SCROLL_THRESHOLD = 120
@@ -188,13 +189,17 @@ export default function Header() {
           </Pill>
 
           <ul className="ml-auto flex min-w-0 items-center gap-6 text-sm">
-            {menus.quick.map((it, i) => (
-              <li key={it.id} className={QUICK_VISIBILITY[i] ?? 'hidden 2xl:block'}>
-                <Link to={it.href || '/proximamente'} className="whitespace-nowrap rounded px-1 py-1 hover:underline">
-                  {it.label}
-                </Link>
-              </li>
-            ))}
+            {menus.quick.map((it, i) => {
+              const href = it.href || '/proximamente'
+              const quickClass = 'whitespace-nowrap rounded px-1 py-1 hover:underline'
+              return (
+                <li key={it.id} className={QUICK_VISIBILITY[i] ?? 'hidden 2xl:block'}>
+                  {isExternalContentUrl(href)
+                    ? <a href={href} target="_blank" rel="noopener noreferrer" className={quickClass}>{it.label}</a>
+                    : <Link to={href} className={quickClass}>{it.label}</Link>}
+                </li>
+              )
+            })}
             <li className="relative">
               <button
                 ref={moreRef}

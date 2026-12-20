@@ -37,6 +37,7 @@ export function primaryNavigation(role) {
   const items = [
     { to: '/pos', label: 'Vender', icon: 'sell' },
     { to: role === 'ADMIN' ? '/pedidos' : '/pos/pedidos', label: 'Pedidos', icon: 'orders' },
+    ...(role === 'ADMIN' ? [{ to: '/envios', label: 'Envíos', icon: 'truck' }] : []),
     { to: '/inventario', label: 'Inventario', icon: 'inventory' },
     { to: '/pos/caja', label: role === 'ADMIN' ? 'Caja' : 'Mi caja', icon: 'cash' },
   ]

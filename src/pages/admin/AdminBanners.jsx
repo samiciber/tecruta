@@ -7,8 +7,10 @@ import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { Check, EmptyRow, Field, SectionHeader, readFileAsDataUrl } from '../../components/admin/adminUi.jsx'
 import HeroSlide from '../../components/home/HeroSlide.jsx'
 import { validHeroVideoUrl } from '../../utils/heroMedia.js'
+import { isSafeContentUrl } from '../../utils/contentUrl.js'
+import { RASTER_IMAGE_ACCEPT, imageFileError } from '../../utils/imageUpload.js'
+import { useUnsavedContent } from '../../hooks/useUnsavedContent.js'
 
-const MAX_IMAGE_MB = 10
 const POSITIONS = [
   ['top-left', 'Arriba izquierda'], ['top-center', 'Arriba centro'], ['top-right', 'Arriba derecha'],
   ['middle-left', 'Centro izquierda'], ['middle-center', 'Centro'], ['middle-right', 'Centro derecha'],
@@ -23,7 +25,7 @@ const newBanner = () => ({
   mediaType: 'image', videoDesktop: null, videoMobile: null,
   position: 'bottom-left', textAlign: 'left', textColor: 'light', overlay: 35, active: true, startsAt: null, endsAt: null, placement: 'hero', width: 'full', slot: '',
 })
-const validHref = (h) => /^(\/|https?:\/\/)/.test((h || '').trim())
+const validHref = (h) => isSafeContentUrl((h || '').trim())
 const toLocalInput = (iso) => {
   if (!iso) return ''
   const d = new Date(iso)
@@ -74,8 +76,8 @@ function ImageField({ label, hint, value, onChange, token, testId }) {
   const [busy, setBusy] = useState(false)
   const upload = async (file) => {
     if (!file) return
-    if (!file.type.startsWith('image/')) return toast?.showToast('El archivo debe ser una imagen.', 'error')
-    if (file.size > MAX_IMAGE_MB * 1024 * 1024) return toast?.showToast(`La imagen pesa ${(file.size / 1048576).toFixed(1)} MB; el máximo es ${MAX_IMAGE_MB} MB.`, 'error')
+    const invalid = imageFileError(file)
+    if (invalid) return toast?.showToast(invalid, 'error')
     setBusy(true)
     try {
       const { url } = await api.admin.uploadImage(await readFileAsDataUrl(file), token)
@@ -98,7 +100,7 @@ function ImageField({ label, hint, value, onChange, token, testId }) {
         <div className="flex flex-wrap gap-2">
           <label className="btn-secondary cursor-pointer px-3 py-1.5 text-xs">
             {busy ? 'Subiendo…' : value ? 'Cambiar' : 'Subir imagen'}
-            <input data-testid={testId} type="file" accept="image/*" className="sr-only" disabled={busy} onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} />
+            <input data-testid={testId} type="file" accept={RASTER_IMAGE_ACCEPT} className="sr-only" disabled={busy} onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} />
           </label>
           {value && <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => onChange(null)}>Quitar</button>}
         </div>
@@ -141,7 +143,7 @@ function Editor({ banner, onChange, token }) {
           <VideoField label="Video para móvil (opcional, URL)" value={banner.videoMobile} onChange={videoMobile => set({ videoMobile })} token={token} />
           <p className="text-xs">Las imágenes de abajo sirven como portada del video. Puedes conservar títulos y botones, o dejarlos vacíos para mostrar solo el video. El oscurecimiento también se aplica al video.</p>
         </>}
-        <ImageField testId="img-desktop" label="Imagen de escritorio" hint="Recomendado: 1920×600 px (JPG o WebP). Máximo 10 MB; ideal menos de 500 KB para que cargue rápido. Si no hay imagen se usa el degradado de marca." value={banner.imageDesktop} onChange={(v) => set({ imageDesktop: v })} token={token} />
+        <ImageField testId="img-desktop" label="Imagen de escritorio" hint="Recomendado: 1920×600 px (JPG o WebP). Máximo 5 MB; ideal menos de 500 KB para que cargue rápido. Si no hay imagen se usa el degradado de marca." value={banner.imageDesktop} onChange={(v) => set({ imageDesktop: v })} token={token} />
         <ImageField testId="img-mobile" label="Imagen para móvil (opcional)" hint="Recomendado: 900×1100 px. Si la dejas vacía, en móvil se recorta la de escritorio." value={banner.imageMobile} onChange={(v) => set({ imageMobile: v })} token={token} />
         <Field label="Texto alternativo de la imagen (accesibilidad)"><input className="input-tr h-9 py-0" value={banner.imageAlt} maxLength={160} onChange={(e) => set({ imageAlt: e.target.value })} placeholder="Déjalo vacío si la imagen es decorativa" /></Field>
 
@@ -286,6 +288,7 @@ export default function AdminBanners() {
   useEffect(() => { load() }, [load])
 
   const dirty = JSON.stringify(saved) !== JSON.stringify(banners)
+  useUnsavedContent(dirty)
   const invalidCount = useMemo(() => banners.filter((b) => problems(b).length > 0).length, [banners])
   const replace = (b) => setBanners((l) => l.map((x) => (x.id === b.id ? b : x)))
   const move = (i, dir) => setBanners((l) => { const j = i + dir; if (j < 0 || j >= l.length) return l; const n = l.slice(); [n[i], n[j]] = [n[j], n[i]]; return n })

@@ -26,6 +26,7 @@ import { reviewsRouter, reviewAdminRouter } from './routes/reviews.routes.js'
 import { publicCompression, publicResponsePolicy } from './middleware/publicResponses.js'
 import { storeSearchRouter } from './routes/storeSearch.routes.js'
 import { telemetryRouter } from './routes/telemetry.routes.js'
+import { shipmentsRouter, courierCompaniesRouter, cleanupExpiredShipments } from './routes/shipments.routes.js'
 
 export function createApp({ orders = ordersRouter, admin = adminRouter, inventory = inventoryRouter, staff = staffRouter, auth = authRouter, reviews = reviewsRouter, reviewAdmin = reviewAdminRouter } = {}) {
   validateRuntimeEnv()
@@ -64,6 +65,8 @@ export function createApp({ orders = ordersRouter, admin = adminRouter, inventor
   // Inventory roles differ from the ADMIN-only routers mounted below.
   app.use('/api/admin/inventory', inventory)
   app.use('/api/admin/staff', staff)
+  app.use('/api/admin/shipments', shipmentsRouter)
+  app.use('/api/admin/courier-companies', courierCompaniesRouter)
   app.use('/api/admin', admin)
   app.use('/api/admin', adminContentRouter)
   app.use('/api/cart', cartRouter)
@@ -91,4 +94,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
         .catch(() => console.error('ORDER_EMAIL_WORKER_START_FAILED'))
     }
   })
+  const cleanupTimer = setInterval(() => { cleanupExpiredShipments().catch(() => {}) }, 60_000)
+  cleanupTimer.unref?.()
 }

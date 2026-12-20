@@ -6,6 +6,7 @@ import { useAuth } from '../../hooks/useAuth.js'
 import { invalidate } from '../../hooks/useCachedResource.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { Check, EmptyRow, Field, SectionHeader } from '../../components/admin/adminUi.jsx'
+import { useUnsavedContent } from '../../hooks/useUnsavedContent.js'
 
 const MENUS = [
   { key: 'acuerdos', label: 'Acuerdos' },
@@ -23,6 +24,7 @@ function ItemRow({ item, siblings, index, token, onSaved, onDeleted, onMove, onA
   const [busy, setBusy] = useState(false)
   useEffect(() => setDraft(item), [item])
   const dirty = draft.label !== item.label || (draft.href ?? '') !== (item.href ?? '') || draft.visible !== item.visible
+  useUnsavedContent(dirty)
 
   const save = async () => {
     setBusy(true)
@@ -152,7 +154,7 @@ export default function AdminNavMenus() {
 
   return (
     <section aria-labelledby="navmenus-title">
-      <SectionHeader id="navmenus-title" title="Menús de navegación" description="Edita Acuerdos, Soporte y Servicios, Descubre, Más y los enlaces rápidos de la fila 2: texto, destino, orden y visibilidad. El menú principal (categorías) se edita en Categorías." />
+      <SectionHeader id="navmenus-title" title="Menús de navegación" description="Edita Acuerdos, Soporte y Servicios, Descubre, Más y los enlaces rápidos de la fila 2: texto, destino, orden y visibilidad. El botón «Menú» se edita en Menú y las categorías en Categorías." />
       <div role="tablist" aria-label="Menú a editar" className="mb-4 flex flex-wrap gap-2">
         {MENUS.map((m) => (
           <button key={m.key} role="tab" aria-selected={menu === m.key} type="button" onClick={() => { setMenu(m.key); setForm({ type: 'LINK', label: '', href: '', parentId: null }) }}

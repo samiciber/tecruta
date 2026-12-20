@@ -32,6 +32,7 @@ const pages = {
   menu: lazy(() => import('../pages/admin/AdminMenu.jsx')),
   menus: lazy(() => import('../pages/admin/AdminNavMenus.jsx')),
   inventario: lazy(() => import('../pages/admin/AdminInventory.jsx')),
+  envios: lazy(() => import('../pages/admin/AdminShipments.jsx')),
 }
 const Dashboard = lazy(() => import('../pages/admin/AdminDashboard.jsx'))
 function LegacyRoute() {

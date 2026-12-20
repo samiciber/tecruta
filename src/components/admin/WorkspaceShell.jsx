@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Banknote, ChevronDown, ClipboardList, ExternalLink, Home, LayoutGrid, LogOut, Package, ShieldCheck, ShoppingBag } from 'lucide-react'
+import { ArrowLeft, Banknote, ChevronDown, ClipboardList, ExternalLink, Home, LayoutGrid, LogOut, Package, ShieldCheck, ShoppingBag, Truck } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth.js'
 import ThemeToggle from '../ui/ThemeToggle.jsx'
 import { STORE_ORIGIN, staffHome } from '../../app/urls.js'
@@ -8,7 +8,7 @@ import { isPrimaryActive, panelRoleName, primaryNavigation } from '../../app/pan
 import WorkspaceMore from './WorkspaceMore.jsx'
 import { useWorkspacePreference } from '../../hooks/useWorkspaceMemory.js'
 import './workspace.css'
-const icons = { home: Home, sell: ShoppingBag, orders: ClipboardList, inventory: Package, cash: Banknote, more: LayoutGrid }
+const icons = { home: Home, sell: ShoppingBag, orders: ClipboardList, inventory: Package, cash: Banknote, more: LayoutGrid, truck: Truck }
 export default function WorkspaceShell({ children, beforeLeave }) {
   const { user, logout } = useAuth(), location = useLocation(), navigate = useNavigate(), account = useRef(null)
   const moreTrigger = useRef(null), [moreOpen, setMoreOpen] = useState(false)

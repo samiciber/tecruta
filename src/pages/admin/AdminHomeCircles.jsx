@@ -9,16 +9,18 @@ import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { Check, EmptyRow, Field, SectionHeader, readFileAsDataUrl } from '../../components/admin/adminUi.jsx'
 import CircleItem, { CircleVisual } from '../../components/home/CircleItem.jsx'
 import { DEFAULT_HOME_CIRCLES, resolveCircles } from '../../utils/homeCircles.js'
+import { isSafeContentUrl } from '../../utils/contentUrl.js'
+import { RASTER_IMAGE_ACCEPT, imageFileError } from '../../utils/imageUpload.js'
+import { useUnsavedContent } from '../../hooks/useUnsavedContent.js'
 
-const MAX_IMAGE_MB = 10
-const validHref = (h) => /^(\/|https?:\/\/)/.test((h || '').trim())
+const validHref = (h) => isSafeContentUrl((h || '').trim())
 
 const toPayload = (c) => ({
   title: c.title.trim(),
   onlyWithProducts: c.onlyWithProducts,
   max: c.max === '' || c.max === null || Number.isNaN(c.max) ? null : Number(c.max),
   items: c.items === null ? null : c.items.map((r) => (r.type === 'custom'
-    ? { id: r.id, type: 'custom', label: r.label.trim(), href: r.href.trim(), image: r.image || null, visible: r.visible }
+    ? { id: r.id, type: 'custom', label: (r.label || '').trim(), href: typeof r.href === 'string' ? r.href.trim() : '', image: r.image || null, visible: r.visible }
     : { id: r.id, type: 'category', categoryId: r.categoryId, label: (r.label || '').trim(), image: r.image || null, visible: r.visible })),
 })
 
@@ -27,8 +29,8 @@ function ImagePicker({ value, onChange, token, label }) {
   const [busy, setBusy] = useState(false)
   const upload = async (file) => {
     if (!file) return
-    if (!file.type.startsWith('image/')) return toast?.showToast('El archivo debe ser una imagen.', 'error')
-    if (file.size > MAX_IMAGE_MB * 1048576) return toast?.showToast(`La imagen pesa ${(file.size / 1048576).toFixed(1)} MB; el máximo es ${MAX_IMAGE_MB} MB.`, 'error')
+    const invalid = imageFileError(file)
+    if (invalid) return toast?.showToast(invalid, 'error')
     setBusy(true)
     try {
       const { url } = await api.admin.uploadImage(await readFileAsDataUrl(file), token)
@@ -43,7 +45,7 @@ function ImagePicker({ value, onChange, token, label }) {
     <div className="flex items-center gap-2">
       <label className="btn-secondary cursor-pointer px-3 py-1.5 text-xs">
         {busy ? 'Subiendo…' : value ? 'Cambiar imagen' : label}
-        <input type="file" accept="image/*" className="sr-only" disabled={busy} onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} />
+        <input type="file" accept={RASTER_IMAGE_ACCEPT} className="sr-only" disabled={busy} onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} />
       </label>
       {value && <button type="button" className="btn-ghost px-2 py-1.5 text-xs" onClick={() => onChange(null)}>Quitar</button>}
     </div>
@@ -97,6 +99,7 @@ export default function AdminHomeCircles() {
   }, [cats])
 
   const dirty = JSON.stringify(toPayload(cfg)) !== JSON.stringify(toPayload(saved))
+  useUnsavedContent(dirty)
   const maxNum = cfg.max === '' || cfg.max === null ? null : Number(cfg.max)
   const maxOk = maxNum === null || (Number.isInteger(maxNum) && maxNum >= 1 && maxNum <= 200)
   const itemsBad = Array.isArray(cfg.items) && cfg.items.some((r) => r.type === 'custom' && (!r.label.trim() || !validHref(r.href)))
@@ -259,7 +262,7 @@ export default function AdminHomeCircles() {
                     <button type="submit" className="btn-secondary px-3 py-2 text-xs" disabled={!custom.label.trim() || !validHref(custom.href)}><Plus size={14} className="mr-1 inline" />Agregar</button>
                   </form>
                 </div>
-                <p className="mt-2 text-[11px] text-ink-soft dark:text-paper/60">Imagen recomendada: PNG o WebP de unos 400×400 px, con fondo transparente o blanco (se muestra completa dentro del círculo). Máximo 10 MB. Sin imagen se muestra la inicial del nombre.</p>
+              <p className="mt-2 text-[11px] text-ink-soft dark:text-paper/60">Imagen recomendada: PNG o WebP de unos 400×400 px, con fondo transparente o blanco (se muestra completa dentro del círculo). Máximo 5 MB. Sin imagen se muestra la inicial del nombre.</p>
               </>
             )}
           </div>

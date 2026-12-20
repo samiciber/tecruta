@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useState } from 'react'
 import { api } from '../../services/api.js'
 import { useAuth } from '../../hooks/useAuth.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
+import { SectionHeader } from '../../components/admin/adminUi.jsx'
 
 function PaymentMethodCard({ method, token, onSaved }) {
   const toast = useContext(ToastContext)
@@ -76,14 +77,18 @@ export default function AdminPaymentMethods() {
   const toast = useContext(ToastContext)
   const [methods, setMethods] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
+    setLoading(true)
+    setError('')
     api.admin
       .getPaymentMethods(token)
       .then(setMethods)
-      .catch((err) => toast?.showToast(err.message, 'error'))
+      .catch((err) => { setError(err.message); toast?.showToast(err.message, 'error') })
       .finally(() => setLoading(false))
-  }, [])
+  }, [token, retry])
 
   const handleSaved = (updated) => {
     setMethods((list) => list.map((m) => (m.key === updated.key ? updated : m)))
@@ -92,10 +97,18 @@ export default function AdminPaymentMethods() {
   if (loading) return <p className="text-sm text-ink-soft dark:text-paper/60">Cargando métodos de pago…</p>
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    <div className="space-y-4">
+      <SectionHeader
+        id="payments-title"
+        title="Métodos de pago"
+        description="Activa o edita los datos de pago que usan la tienda y el POS. Los pagos combinados se activan o desactivan en POS → Reportes."
+      />
+      {error && <p role="alert" className="text-sm text-signal-red">{error} <button type="button" onClick={() => setRetry(value => value + 1)} className="underline">Reintentar</button></p>}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       {methods.map((method) => (
         <PaymentMethodCard key={method.key} method={method} token={token} onSaved={handleSaved} />
       ))}
+      </div>
     </div>
   )
 }

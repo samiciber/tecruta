@@ -245,6 +245,12 @@ export const api = {
     staffAudit: (page,action,token) => request(`/api/admin/staff/audit?page=${page}&action=${encodeURIComponent(action||'')}`,{token}),
     inviteStaff: (body, token) => request('/api/admin/staff', { method: 'POST', body, token }),
     resendStaffActivation: (id, token) => request(`/api/admin/staff/${encodeURIComponent(id)}/activation`, { method: 'POST', token }),
+    getShipments: token => request('/api/admin/shipments', { token }),
+    createShipment: (body, token) => request('/api/admin/shipments', { method: 'POST', body, token }),
+    deliverShipment: (id, token) => request(`/api/admin/shipments/${encodeURIComponent(id)}/deliver`, { method: 'POST', token }),
+    getCourierCompanies: token => request('/api/admin/courier-companies', { token }),
+    createCourierCompany: (name, token) => request('/api/admin/courier-companies', { method: 'POST', body: { name }, token }),
+    deleteCourierCompany: (id, token) => request(`/api/admin/courier-companies/${encodeURIComponent(id)}`, { method: 'DELETE', token }),
 
     // --- Contenido de navegación (Bloque 1). DELETE responde 204 → null. ---
     getDashboard: (token) => request('/api/admin/dashboard', { token }),

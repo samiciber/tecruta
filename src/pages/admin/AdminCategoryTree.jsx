@@ -5,6 +5,7 @@ import { useAuth } from '../../hooks/useAuth.js'
 import { invalidate } from '../../hooks/useCachedResource.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { Check, EmptyRow, Field, SectionHeader, readFileAsDataUrl } from '../../components/admin/adminUi.jsx'
+import { RASTER_IMAGE_ACCEPT, imageFileError } from '../../utils/imageUpload.js'
 
 const bust = () => {
   invalidate('category-tree')
@@ -14,15 +15,25 @@ const bust = () => {
 function Tiles({ category, token }) {
   const toast = useContext(ToastContext)
   const [tiles, setTiles] = useState(null)
+  const [loadError, setLoadError] = useState('')
+  const [retry, setRetry] = useState(0)
   const [draft, setDraft] = useState({ title: '', href: '', image: '' })
   const fail = (e) => toast?.showToast(e.message, 'error')
 
   useEffect(() => {
-    api.admin.getCategoryTiles(category.id, token).then(setTiles).catch(fail)
-  }, [category.id])
+    let active = true
+    setTiles(null)
+    setLoadError('')
+    api.admin.getCategoryTiles(category.id, token)
+      .then((rows) => { if (active) setTiles(rows) })
+      .catch((error) => { if (active) { setLoadError(error.message); fail(error) } })
+    return () => { active = false }
+  }, [category.id, token, retry])
 
   const upload = async (file, apply) => {
     if (!file) return
+    const invalid = imageFileError(file)
+    if (invalid) return fail(new Error(invalid))
     try {
       const { url } = await api.admin.uploadImage(await readFileAsDataUrl(file), token)
       apply(url)
@@ -67,6 +78,7 @@ function Tiles({ category, token }) {
     } catch (err) { fail(err) }
   }
 
+  if (loadError) return <div className="mt-3 rounded-xl2 border border-signal-red/40 bg-paper-surface p-3 text-xs dark:bg-night-surface"><p role="alert" className="text-signal-red">{loadError} <button type="button" className="font-semibold underline" onClick={() => setRetry(value => value + 1)}>Reintentar</button></p></div>
   if (!tiles) return <p role="status" className="text-xs text-ink-soft">Cargando tiles…</p>
   return (
     <div className="mt-3 rounded-xl2 bg-paper-surface p-3 dark:bg-night-surface">
@@ -78,7 +90,7 @@ function Tiles({ category, token }) {
             {t.image ? <img src={t.image} alt="" className="h-10 w-14 rounded object-cover" /> : <span className="flex h-10 w-14 items-center justify-center rounded bg-route-soft text-[10px] text-route dark:bg-route-softDark">sin img</span>}
             <input aria-label="Título del tile" defaultValue={t.title} onBlur={(e) => e.target.value.trim() && e.target.value !== t.title && patch(t, { title: e.target.value.trim() })} className="input-tr h-8 min-w-[120px] flex-1 py-0" />
             <input aria-label="Enlace del tile" placeholder="/ruta" defaultValue={t.href ?? ''} onBlur={(e) => e.target.value !== (t.href ?? '') && patch(t, { href: e.target.value.trim() || null })} className="input-tr h-8 min-w-[120px] flex-1 py-0 font-mono text-xs" />
-            <label className="btn-secondary cursor-pointer px-3 py-1 text-xs">Imagen<input type="file" accept="image/*" className="sr-only" onChange={(e) => upload(e.target.files?.[0], (url) => patch(t, { image: url }))} /></label>
+            <label className="btn-secondary cursor-pointer px-3 py-1 text-xs">Imagen<input type="file" accept={RASTER_IMAGE_ACCEPT} className="sr-only" onChange={(e) => upload(e.target.files?.[0], (url) => patch(t, { image: url }))} /></label>
             <Check label="Visible" checked={t.visible} onChange={(v) => patch(t, { visible: v })} />
             <button type="button" aria-label="Subir" disabled={i === 0} onClick={() => move(i, -1)} className="btn-ghost p-1.5 disabled:opacity-30"><ArrowUp size={14} /></button>
             <button type="button" aria-label="Bajar" disabled={i === tiles.length - 1} onClick={() => move(i, 1)} className="btn-ghost p-1.5 disabled:opacity-30"><ArrowDown size={14} /></button>
@@ -89,7 +101,7 @@ function Tiles({ category, token }) {
       <form onSubmit={add} className="mt-3 flex flex-wrap items-end gap-2">
         <Field label="Título" className="min-w-[140px] flex-1"><input className="input-tr h-8 py-0" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} maxLength={120} /></Field>
         <Field label="Enlace" className="min-w-[140px] flex-1"><input className="input-tr h-8 py-0 font-mono text-xs" placeholder="/categoria/…" value={draft.href} onChange={(e) => setDraft({ ...draft, href: e.target.value })} /></Field>
-        <label className="btn-secondary cursor-pointer px-3 py-1.5 text-xs">{draft.image ? 'Imagen ✓' : 'Imagen'}<input type="file" accept="image/*" className="sr-only" onChange={(e) => upload(e.target.files?.[0], (url) => setDraft((d) => ({ ...d, image: url })))} /></label>
+        <label className="btn-secondary cursor-pointer px-3 py-1.5 text-xs">{draft.image ? 'Imagen ✓' : 'Imagen'}<input type="file" accept={RASTER_IMAGE_ACCEPT} className="sr-only" onChange={(e) => upload(e.target.files?.[0], (url) => setDraft((d) => ({ ...d, image: url })))} /></label>
         <button type="submit" className="btn-primary px-3 py-1.5 text-xs" disabled={!draft.title.trim()}>Agregar tile</button>
       </form>
     </div>
@@ -106,6 +118,8 @@ function Node({ node, siblings, index, depth, token, onPatch, onMove, onRemove, 
 
   const uploadImage = async (file) => {
     if (!file) return
+    const invalid = imageFileError(file)
+    if (invalid) return toast?.showToast(invalid, 'error')
     try {
       const { url } = await api.admin.uploadImage(await readFileAsDataUrl(file), token)
       onPatch(node, { image: url })
@@ -124,7 +138,7 @@ function Node({ node, siblings, index, depth, token, onPatch, onMove, onRemove, 
         <span className="text-xs text-ink-soft dark:text-paper/50">{node.productCount ?? 0} prod.</span>
         <Check label="Visible" checked={node.visible} onChange={(v) => onPatch(node, { visible: v })} />
         {node.image && <img src={node.image} alt="" className="h-8 w-12 rounded object-cover" />}
-        <label className="btn-secondary cursor-pointer px-3 py-1 text-xs">Imagen<input type="file" accept="image/*" className="sr-only" onChange={(e) => uploadImage(e.target.files?.[0])} /></label>
+        <label className="btn-secondary cursor-pointer px-3 py-1 text-xs">Imagen<input type="file" accept={RASTER_IMAGE_ACCEPT} className="sr-only" onChange={(e) => uploadImage(e.target.files?.[0])} /></label>
         <button type="button" onClick={() => setShowTiles((v) => !v)} aria-expanded={showTiles} className="btn-secondary px-3 py-1 text-xs">Tiles</button>
         {!node.legacy && <button type="button" onClick={() => onAddChild(node)} className="btn-secondary px-3 py-1 text-xs"><Plus size={12} className="mr-1 inline" />Sub</button>}
         <button type="button" aria-label="Subir" disabled={index === 0} onClick={() => onMove(siblings, index, -1)} className="btn-ghost p-1.5 disabled:opacity-30"><ArrowUp size={14} /></button>
