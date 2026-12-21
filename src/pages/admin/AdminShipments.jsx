@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { Copy, KeyRound, PackagePlus, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { Copy, KeyRound, PackagePlus, RefreshCw, Search, Trash2, Truck } from 'lucide-react'
 import { api } from '../../services/api.js'
 import { useAuth } from '../../hooks/useAuth.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
@@ -83,15 +83,13 @@ function ShipmentCode({ shipment, revealed, onReveal = () => {}, onCopy }) {
 function ShipmentRow({ shipment, deliveredRow = false, revealed, onReveal, onCopy, onDeliver, deliveringId }) {
   return (
     <tr className="border-b border-paper-line last:border-0 dark:border-night-line">
-      <td className="px-4 py-3 text-sm font-medium text-ink dark:text-paper">
-        <span className="block">{shipment.companyName}</span>
-        <span className="mt-2 block">
-          <ShipmentCode shipment={shipment} revealed={revealed} onReveal={onReveal} onCopy={onCopy} />
-        </span>
-      </td>
+      <td className="px-4 py-3 text-sm font-medium text-ink dark:text-paper">{shipment.companyName}</td>
       <td className="px-4 py-3 text-sm text-ink dark:text-paper">{shipment.recipientName}</td>
       <td className="max-w-[280px] break-words px-4 py-3 text-sm text-ink dark:text-paper">{shipment.destination}</td>
       <td className="max-w-[280px] break-words px-4 py-3 text-sm text-ink-soft dark:text-paper/70">{shipment.agencyAddress || '—'}</td>
+      <td className="px-4 py-3">
+        <ShipmentCode shipment={shipment} revealed={revealed} onReveal={onReveal} onCopy={onCopy} />
+      </td>
       <td className="whitespace-nowrap px-4 py-3 text-xs text-ink-soft dark:text-paper/60">{formatLima(shipment.createdAt)}</td>
       {deliveredRow ? (
         <>
@@ -296,7 +294,8 @@ export default function AdminShipments() {
         </p>
       )}
 
-      <section className="card-surface p-5">
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">
+        <section className="card-surface p-5">
           <div className="mb-4 flex items-center gap-2">
             <PackagePlus className="h-5 w-5 text-route" />
             <h2 className="font-display text-lg font-bold text-ink dark:text-paper">Registrar envío</h2>
@@ -327,39 +326,6 @@ export default function AdminShipments() {
                 <p className="mt-2 text-xs opacity-80">Clave de 4 dígitos generada automáticamente. No se puede cambiar.</p>
               </div>
             )}
-
-            <div className="rounded-xl2 border border-paper-line bg-paper p-3 dark:border-night-line dark:bg-night">
-              <p className="mb-2 text-xs font-semibold text-ink-soft dark:text-paper/60">Agregar empresa de cargo</p>
-              <div className="flex flex-wrap gap-2">
-                <input
-                  aria-label="Nueva empresa de cargo"
-                  className="input-tr min-w-0 flex-1"
-                  value={companyName}
-                  onChange={(event) => setCompanyName(event.target.value)}
-                  onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void addCompany() } }}
-                  placeholder="Ej. Olva Courier"
-                  maxLength={80}
-                  autoComplete="off"
-                />
-                <button type="button" className="btn-secondary" onClick={() => void addCompany()} disabled={companyBusy || !companyName.trim()}>
-                  {companyBusy ? 'Guardando…' : 'Agregar empresa'}
-                </button>
-              </div>
-              {companies.length === 0 ? (
-                <p className="mt-2 text-xs text-ink-soft dark:text-paper/60">Aún no hay empresas guardadas. Agrega una para poder registrar envíos.</p>
-              ) : (
-                <div className="mt-2 flex flex-wrap gap-2" aria-label="Empresas de cargo guardadas">
-                  {companies.map((company) => (
-                    <span key={company.id} className="inline-flex items-center gap-1 rounded-full border border-paper-line bg-white px-2.5 py-1 text-xs text-ink dark:border-night-line dark:bg-night-surface dark:text-paper">
-                      {company.name}
-                      <button type="button" onClick={() => removeCompany(company)} aria-label={`Quitar ${company.name}`} className="rounded p-0.5 text-signal-red hover:bg-signal-red/10">
-                        <Trash2 size={12} />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
 
             {isShalom && (
               <div className="rounded-xl2 border border-paper-line bg-paper p-3 dark:border-night-line dark:bg-night">
@@ -440,6 +406,47 @@ export default function AdminShipments() {
           </form>
         </section>
 
+        <section className="card-surface p-5">
+          <div className="mb-4 flex items-center gap-2">
+            <Truck className="h-5 w-5 text-route" />
+            <h2 className="font-display text-lg font-bold text-ink dark:text-paper">Empresas de cargo</h2>
+          </div>
+          <form onSubmit={addCompany} className="flex flex-wrap gap-2">
+            <input
+              aria-label="Nueva empresa de cargo"
+              className="input-tr min-w-0 flex-1"
+              value={companyName}
+              onChange={(event) => setCompanyName(event.target.value)}
+              placeholder="Ej. Olva Courier"
+              maxLength={80}
+              autoComplete="off"
+            />
+            <button type="submit" className="btn-secondary" disabled={companyBusy || !companyName.trim()}>
+              {companyBusy ? 'Guardando…' : 'Guardar'}
+            </button>
+          </form>
+          {companies.length === 0 ? (
+            <p className="mt-3 text-sm text-ink-soft dark:text-paper/60">Aún no hay empresas guardadas. Agrega una para poder registrar envíos.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-paper-line rounded-xl2 border border-paper-line dark:divide-night-line dark:border-night-line">
+              {companies.map((company) => (
+                <li key={company.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm text-ink dark:text-paper">
+                  <span className="truncate">{company.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeCompany(company)}
+                    aria-label={`Quitar ${company.name}`}
+                    className="rounded p-1.5 text-signal-red hover:bg-signal-red/10"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
       <section className="card-surface overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 p-5 pb-3">
           <h2 className="font-display text-lg font-bold text-ink dark:text-paper">
@@ -455,10 +462,10 @@ export default function AdminShipments() {
           <div className="px-5 pb-5"><EmptyRow>No hay envíos pendientes.</EmptyRow></div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[880px] text-left">
+            <table className="w-full min-w-[980px] text-left">
               <thead>
                 <tr className="border-b border-paper-line bg-paper text-xs uppercase tracking-wide text-ink-soft dark:border-night-line dark:bg-night dark:text-paper/50">
-                  {['Empresa y clave', 'Destinatario', 'Destino', 'Dirección de agencia', 'Registrado', 'Acción'].map((label) => (
+                  {['Empresa', 'Destinatario', 'Destino', 'Dirección de agencia', 'Clave', 'Registrado', 'Acción'].map((label) => (
                     <th key={label} className="px-4 py-2.5 font-medium">{label}</th>
                   ))}
                 </tr>
@@ -490,10 +497,10 @@ export default function AdminShipments() {
             <p className="text-xs text-ink-soft dark:text-paper/50">Se eliminan automáticamente 60 minutos después de marcarlos como entregados.</p>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] text-left">
+            <table className="w-full min-w-[1100px] text-left">
               <thead>
                 <tr className="border-b border-paper-line bg-paper text-xs uppercase tracking-wide text-ink-soft dark:border-night-line dark:bg-night dark:text-paper/50">
-                  {['Empresa y clave', 'Destinatario', 'Destino', 'Dirección de agencia', 'Registrado', 'Entregado', 'Eliminación'].map((label) => (
+                  {['Empresa', 'Destinatario', 'Destino', 'Dirección de agencia', 'Clave', 'Registrado', 'Entregado', 'Eliminación'].map((label) => (
                     <th key={label} className="px-4 py-2.5 font-medium">{label}</th>
                   ))}
                 </tr>
