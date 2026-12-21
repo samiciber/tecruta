@@ -55,6 +55,8 @@ export const api = {
   },
   pos: {
     config: token => request('/api/pos/config', { token }),
+    lookupCustomer: (document, token) => request(`/api/pos/customers/lookup?${new URLSearchParams({ document })}`, { token }),
+    createCustomer: (body, token) => request('/api/pos/customers', { method: 'POST', body, token }),
     setConfig: (body, token) => request('/api/pos/config', { method: 'PUT', body, token }),
     search: (q, token, options = {}) => request(`/api/pos/products?${new URLSearchParams({ q })}`, { token, ...options }),
     courierCompanies: token => request('/api/pos/courier-companies', { token }),

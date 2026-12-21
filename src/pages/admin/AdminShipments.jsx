@@ -7,6 +7,7 @@ import { EmptyRow, Field, SectionHeader } from '../../components/admin/adminUi.j
 import { SHALOM_AGENCIES } from '../../data/shalomAgencies.js'
 
 const isShalomCompany = (name) => /shalom/i.test(name || '')
+const emptyCustomer = { id: '', document: '', name: '', phone: '', address: '', email: '' }
 
 const formatLima = (value) => {
   if (!value) return '—'
@@ -119,7 +120,11 @@ export default function AdminShipments() {
   const [pending, setPending] = useState([])
   const [delivered, setDelivered] = useState([])
   const [companies, setCompanies] = useState([])
-  const [form, setForm] = useState({ companyId: '', isProvince: true, recipientName: '', recipientDocument: '', recipientPhone: '', recipientAddress: '', recipientEmail: '', destination: '', agencyAddress: '' })
+  const [form, setForm] = useState({ companyId: '', isProvince: true, destination: '', agencyAddress: '' })
+  const [customer, setCustomer] = useState(emptyCustomer)
+  const [customerLookup, setCustomerLookup] = useState({ status: 'idle', message: '' })
+  const [customerCreating, setCustomerCreating] = useState(false)
+  const [savingCustomer, setSavingCustomer] = useState(false)
   const [companyName, setCompanyName] = useState('')
   const [agencyQuery, setAgencyQuery] = useState('')
   const [selectedAgencyId, setSelectedAgencyId] = useState('')
@@ -195,6 +200,69 @@ export default function AdminShipments() {
     }))
   }
 
+  const changeCustomerDocument = (value) => {
+    setCustomer({ ...emptyCustomer, document: value })
+    setCustomerLookup({ status: 'idle', message: '' })
+    setCustomerCreating(false)
+  }
+
+  const lookupCustomerByDocument = async () => {
+    const document = customer.document.trim()
+    if (!document) {
+      toast?.showToast('Ingresa el DNI o documento del cliente.', 'info')
+      return
+    }
+    setCustomerLookup({ status: 'searching', message: '' })
+    try {
+      const result = await api.pos.lookupCustomer(document, token)
+      if (result.found && result.customer) {
+        const found = result.customer
+        setCustomer({ id: found.id, document: found.document, name: found.name, phone: found.phone || '', address: found.address || '', email: found.email || '' })
+        setCustomerLookup({ status: 'found', message: 'Cliente encontrado en la base de datos.' })
+        setCustomerCreating(false)
+      } else {
+        setCustomer({ ...emptyCustomer, document: document.toUpperCase() })
+        setCustomerLookup({ status: 'missing', message: 'No se encontró un cliente con ese DNI.' })
+      }
+    } catch (err) {
+      setCustomerLookup({ status: 'idle', message: '' })
+      toast?.showToast(err.message, 'error')
+    }
+  }
+
+  const saveNewCustomer = async () => {
+    if (!customer.document.trim()) {
+      toast?.showToast('Ingresa el DNI o documento del cliente.', 'error')
+      return
+    }
+    if (!customer.name.trim()) {
+      toast?.showToast('Ingresa el nombre del cliente.', 'error')
+      return
+    }
+    setSavingCustomer(true)
+    try {
+      const created = await api.pos.createCustomer({
+        document: customer.document.trim(),
+        name: customer.name.trim(),
+        phone: customer.phone.trim() || null,
+        address: customer.address.trim() || null,
+        email: customer.email.trim() || null,
+      }, token)
+      setCustomer({ id: created.id, document: created.document, name: created.name, phone: created.phone || '', address: created.address || '', email: created.email || '' })
+      setCustomerLookup({ status: 'found', message: 'Cliente registrado en la base de datos.' })
+      setCustomerCreating(false)
+      toast?.showToast('Cliente registrado.', 'success')
+    } catch (err) {
+      if (err.status === 409) {
+        await lookupCustomerByDocument()
+      } else {
+        toast?.showToast(err.message, 'error')
+      }
+    } finally {
+      setSavingCustomer(false)
+    }
+  }
+
   const addCompany = async (event) => {
     event?.preventDefault()
     const name = companyName.trim()
@@ -239,35 +307,43 @@ export default function AdminShipments() {
       toast?.showToast('Guarda o selecciona primero una empresa de cargo.', 'error')
       return
     }
+    if (!customer.id) {
+      toast?.showToast('Busca o agrega el cliente por DNI para registrar el envío.', 'error')
+      return
+    }
     setBusy(true)
     try {
       const selectedAgency = SHALOM_AGENCIES.find((agency) => String(agency.id) === String(selectedAgencyId))
       const basePayload = {
         companyId: form.companyId,
-        recipientName: form.recipientName,
+        recipientName: customer.name.trim(),
         destination: form.destination,
         agencyAddress: form.agencyAddress || null,
       }
       const payload = {
         ...basePayload,
+        customerId: customer.id,
         isProvince: form.isProvince,
-        recipientDocument: form.recipientDocument.trim() || null,
-        recipientPhone: form.recipientPhone.trim() || null,
-        recipientAddress: form.recipientAddress.trim() || null,
-        recipientEmail: form.recipientEmail.trim() || null,
+        recipientDocument: customer.document.trim() || null,
+        recipientPhone: customer.phone.trim() || null,
+        recipientAddress: customer.address.trim() || null,
+        recipientEmail: customer.email.trim() || null,
         ...(selectedAgency ? { department: selectedAgency.department, province: selectedAgency.province, district: selectedAgency.district } : {}),
       }
       let created
       try {
         created = await api.admin.createShipment(payload, token)
       } catch (error) {
-        // Compatibilidad temporal con una API anterior que aún no conoce ubigeo.
-        if (!/department|province|district|isProvince|recipientDocument|recipientPhone|recipientAddress|recipientEmail|Llaves desconocidas/i.test(error.message || '')) throw error
+        // Compatibilidad temporal con una API anterior que aún no conoce cliente ni ubigeo.
+        if (!/customerId|department|province|district|isProvince|recipientDocument|recipientPhone|recipientAddress|recipientEmail|Llaves desconocidas/i.test(error.message || '')) throw error
         created = await api.admin.createShipment(basePayload, token)
       }
       setPending((current) => [created, ...current])
       setRevealed((current) => new Set(current).add(created.id))
-      setForm((current) => ({ ...current, isProvince: true, recipientName: '', recipientDocument: '', recipientPhone: '', recipientAddress: '', recipientEmail: '', destination: '', agencyAddress: '' }))
+      setForm((current) => ({ ...current, isProvince: true, destination: '', agencyAddress: '' }))
+      setCustomer(emptyCustomer)
+      setCustomerLookup({ status: 'idle', message: '' })
+      setCustomerCreating(false)
       setSelectedAgencyId('')
       setAgencyQuery('')
       toast?.showToast(`Envío registrado. Clave ${created.code} generada.`, 'success')
@@ -309,7 +385,7 @@ export default function AdminShipments() {
       <SectionHeader
         id="shipments-title"
         title="Envíos por agencia"
-        description="Registra el envío con empresa de cargo, un solo destino, persona que recibe y dirección de agencia opcional. Para Shalom puedes elegir la agencia desde su directorio referencial. Cada envío recibe una clave aleatoria de 4 dígitos que no se puede editar; los entregados se eliminan automáticamente 60 minutos después."
+        description="Registra el envío con empresa de cargo, cliente por DNI, un solo destino y dirección de agencia opcional. Si el DNI ya está registrado se cargan sus datos; si no, puedes agregarlo como nuevo cliente. Para Shalom puedes elegir la agencia desde su directorio referencial. Cada envío recibe una clave aleatoria de 4 dígitos que no se puede editar; los entregados se eliminan automáticamente 60 minutos después."
       >
         <button type="button" onClick={() => load()} disabled={loading} className="btn-secondary inline-flex items-center gap-2">
           <RefreshCw size={14} /> Actualizar
@@ -428,59 +504,113 @@ export default function AdminShipments() {
 
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.55fr)] lg:items-start">
             <div className="space-y-4">
-              <Field label="Nombre de quien recibe">
-                <input
-                  required
-                  maxLength={120}
-                  className="input-tr"
-                  value={form.recipientName}
-                  onChange={(event) => patchForm('recipientName', event.target.value)}
-                  placeholder="Nombre y apellido de quien recibe"
-                />
-              </Field>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="DNI / Documento">
-                  <input
-                    aria-label="DNI o documento del destinatario"
-                    maxLength={40}
-                    className="input-tr"
-                    value={form.recipientDocument}
-                    onChange={(event) => patchForm('recipientDocument', event.target.value)}
-                    placeholder="DNI o documento"
-                  />
-                </Field>
-                <Field label="Teléfono">
-                  <input
-                    aria-label="Teléfono del destinatario"
-                    maxLength={40}
-                    className="input-tr"
-                    value={form.recipientPhone}
-                    onChange={(event) => patchForm('recipientPhone', event.target.value)}
-                    placeholder="Teléfono de contacto"
-                  />
-                </Field>
-              </div>
-              <Field label="Dirección del cliente (opcional)">
-                <input
-                  aria-label="Dirección del destinatario"
-                  maxLength={240}
-                  className="input-tr"
-                  value={form.recipientAddress}
-                  onChange={(event) => patchForm('recipientAddress', event.target.value)}
-                  placeholder="Dirección de entrega o referencia"
-                />
-              </Field>
-              <Field label="Correo (opcional)">
-                <input
-                  aria-label="Correo del destinatario"
-                  type="email"
-                  maxLength={120}
-                  className="input-tr"
-                  value={form.recipientEmail}
-                  onChange={(event) => patchForm('recipientEmail', event.target.value)}
-                  placeholder="correo@ejemplo.com"
-                />
-              </Field>
+              <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
+                <h3 className="text-sm font-semibold text-ink dark:text-paper">Cliente (quien recibe)</h3>
+                <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">
+                  Escribe el DNI y pulsa Buscar. Si ya existe, se cargan sus datos; si no, podrás agregarlo como nuevo cliente.
+                </p>
+                <div className="mt-3 flex flex-wrap items-end gap-2">
+                  <label className="flex min-w-[180px] flex-1 flex-col gap-1 text-xs">
+                    <span className="font-medium text-ink-soft dark:text-paper/60">DNI / Documento</span>
+                    <input
+                      aria-label="DNI del cliente"
+                      className="input-tr font-mono"
+                      value={customer.document}
+                      maxLength={40}
+                      disabled={busy || Boolean(customer.id)}
+                      onChange={(event) => changeCustomerDocument(event.target.value)}
+                      onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void lookupCustomerByDocument() } }}
+                      placeholder="DNI o documento"
+                      autoComplete="off"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => void lookupCustomerByDocument()}
+                    disabled={busy || Boolean(customer.id) || !customer.document.trim() || customerLookup.status === 'searching'}
+                  >
+                    {customerLookup.status === 'searching' ? 'Buscando…' : 'Buscar cliente'}
+                  </button>
+                  {customer.id && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => { setCustomer(emptyCustomer); setCustomerLookup({ status: 'idle', message: '' }); setCustomerCreating(false) }}
+                    >
+                      Buscar otro
+                    </button>
+                  )}
+                </div>
+                {customerLookup.status === 'found' && customer.id && (
+                  <div className="mt-3 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100">
+                    <p className="font-semibold">Cliente registrado: {customer.name}</p>
+                    <p className="mt-1 text-xs">DNI {customer.document}{customer.phone ? ` · Tel. ${customer.phone}` : ''}{customer.email ? ` · ${customer.email}` : ''}</p>
+                    {customer.address && <p className="mt-1 text-xs">{customer.address}</p>}
+                  </div>
+                )}
+                {customerLookup.status === 'missing' && !customerCreating && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+                    <span>No se encontró un cliente con ese DNI.</span>
+                    <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => setCustomerCreating(true)}>
+                      Agregar nuevo cliente
+                    </button>
+                  </div>
+                )}
+                {customerCreating && (
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <Field label="Nombre del cliente">
+                      <input
+                        aria-label="Nombre del cliente"
+                        className="input-tr"
+                        value={customer.name}
+                        maxLength={120}
+                        onChange={(event) => setCustomer((current) => ({ ...current, name: event.target.value }))}
+                        placeholder="Nombre y apellido"
+                      />
+                    </Field>
+                    <Field label="Teléfono">
+                      <input
+                        aria-label="Teléfono del cliente"
+                        className="input-tr"
+                        value={customer.phone}
+                        maxLength={40}
+                        onChange={(event) => setCustomer((current) => ({ ...current, phone: event.target.value }))}
+                        placeholder="Teléfono"
+                      />
+                    </Field>
+                    <Field label="Dirección (opcional)" className="sm:col-span-2">
+                      <input
+                        aria-label="Dirección del cliente"
+                        className="input-tr"
+                        value={customer.address}
+                        maxLength={240}
+                        onChange={(event) => setCustomer((current) => ({ ...current, address: event.target.value }))}
+                        placeholder="Dirección"
+                      />
+                    </Field>
+                    <Field label="Correo (opcional)" className="sm:col-span-2">
+                      <input
+                        aria-label="Correo del cliente"
+                        type="email"
+                        className="input-tr"
+                        value={customer.email}
+                        maxLength={120}
+                        onChange={(event) => setCustomer((current) => ({ ...current, email: event.target.value }))}
+                        placeholder="correo@ejemplo.com"
+                      />
+                    </Field>
+                    <div className="flex flex-wrap gap-2 sm:col-span-2">
+                      <button type="button" className="btn-primary" onClick={() => void saveNewCustomer()} disabled={savingCustomer}>
+                        {savingCustomer ? 'Guardando…' : 'Guardar cliente'}
+                      </button>
+                      <button type="button" className="btn-secondary" onClick={() => setCustomerCreating(false)}>
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
               <label className="flex items-center gap-2 text-sm text-ink dark:text-paper">
                 <input type="checkbox" checked={form.isProvince} onChange={(event) => patchForm('isProvince', event.target.checked)} className="h-4 w-4" />
                 Envío a provincia
@@ -505,7 +635,7 @@ export default function AdminShipments() {
                 />
               </Field>
               <div className="flex flex-wrap items-center gap-3">
-                <button type="submit" className="btn-primary" disabled={busy || !companies.length || !form.companyId}>
+                <button type="submit" className="btn-primary" disabled={busy || !companies.length || !form.companyId || !customer.id}>
                   {busy ? 'Registrando…' : 'Registrar envío'}
                 </button>
                 <p className="text-xs text-ink-soft dark:text-paper/50">La clave de 4 dígitos se genera automáticamente y no se puede cambiar.</p>

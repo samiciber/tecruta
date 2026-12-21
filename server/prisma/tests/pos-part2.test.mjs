@@ -366,6 +366,72 @@ test('Venta con Envío agencia genera la clave y revierte todo si el envío fall
   assert.equal((await call('/courier-companies', { user: rt.warehouse })).status, 403)
 })
 
+test('Cliente por DNI: si existe jala sus datos para venta, envío y reporte; si no, se agrega como nuevo', async () => {
+  const company = await rt.db.courierCompany.create({ data: { name: `QA Cliente ${key()}` } })
+  const a = await actor(), p = await product(3)
+  const document = `QA-${key().slice(0, 8)}`
+
+  const missing = await call(`/customers/lookup?document=${encodeURIComponent(document)}`, { user: a.user })
+  assert.equal(missing.status, 200)
+  assert.equal(missing.data.found, false)
+  assert.equal(missing.data.customer, null)
+
+  const created = await call('/customers', { user: a.user, method: 'POST', body: {
+    document: ` ${document.toLowerCase()} `, name: '  Cliente Base QA  ', phone: ' 988777666 ',
+    address: ' Av. Base 456 ', email: ' base@example.test ',
+  } })
+  assert.equal(created.status, 201)
+  assert.equal(created.data.document, document.toUpperCase())
+  assert.equal(created.data.name, 'Cliente Base QA')
+  assert.equal(created.data.phone, '988777666')
+  assert.equal(created.data.address, 'Av. Base 456')
+  assert.equal((await call('/customers', { user: a.user, method: 'POST', body: { document, name: 'Duplicado QA' } })).status, 409)
+
+  const found = await call(`/customers/lookup?document=${encodeURIComponent(document.toLowerCase())}`, { user: a.user })
+  assert.equal(found.status, 200)
+  assert.equal(found.data.found, true)
+  assert.equal(found.data.customer.id, created.data.id)
+
+  // El envío no repite los datos: el servidor los completa desde el cliente por DNI.
+  const shipment = {
+    customerId: created.data.id,
+    companyId: company.id,
+    isProvince: true,
+    destination: 'Arequipa / Arequipa / Yanahuara',
+    department: 'Arequipa', province: 'Arequipa', district: 'Yanahuara',
+  }
+  const sale = await svc.createSale(rt.db, a.user, input(p, a.session, { customerId: created.data.id, shipment }))
+  assert.equal(sale.status, 'CONFIRMED')
+  assert.equal(sale.customerId, created.data.id)
+  assert.equal(sale.customerName, 'Cliente Base QA')
+  assert.equal(sale.customerDocument, document.toUpperCase())
+  assert.equal(sale.shipment.customerId, created.data.id)
+  assert.equal(sale.shipment.recipientName, 'Cliente Base QA')
+  assert.equal(sale.shipment.recipientDocument, document.toUpperCase())
+  assert.equal(sale.shipment.recipientPhone, '988777666')
+  assert.equal(sale.shipment.recipientAddress, 'Av. Base 456')
+  assert.equal(sale.shipment.recipientEmail, 'base@example.test')
+  assert.equal(await stock(p.id), 2)
+
+  const report = await call('/reports?type=sales', { user: rt.admin })
+  const reportRow = report.data.rows.find(row => row.id === sale.id)
+  assert.equal(reportRow.customer, 'Cliente Base QA')
+  assert.equal(reportRow.dni, document.toUpperCase())
+  assert.equal(reportRow.telefono, '988777666')
+  assert.equal(reportRow.direccion, 'Av. Base 456')
+  assert.equal(reportRow.correo, 'base@example.test')
+  assert.equal(reportRow.departamento, 'Arequipa')
+  assert.equal(reportRow.provincia, 'Arequipa')
+  assert.equal(reportRow.distrito, 'Yanahuara')
+
+  const salesBefore = await rt.db.posSale.count(), shipmentsBefore = await rt.db.shipment.count()
+  await assert.rejects(svc.createSale(rt.db, a.user, input(p, a.session, { customerId: 'no-existe' })), { status: 400 })
+  await assert.rejects(svc.createSale(rt.db, a.user, input(p, a.session, { shipment: { ...shipment, customerId: 'no-existe' } })), { status: 400 })
+  assert.equal(await rt.db.posSale.count(), salesBefore)
+  assert.equal(await rt.db.shipment.count(), shipmentsBefore)
+  assert.equal(await stock(p.id), 2)
+})
+
 test('Venta sin descontar stock se guarda en reportes sin mover inventario', async () => {
   const a = await actor(), p = await product(0)
   const total = (Number(p.price) * 2).toFixed(2)

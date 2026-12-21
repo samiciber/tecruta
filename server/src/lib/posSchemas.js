@@ -12,7 +12,7 @@ export const paymentSchema = z.strictObject({
 export const saleSchema = z.strictObject({
   ...key, sessionId: id.optional(), orderId: id.optional(), mode: z.enum(['PENDING', 'CONFIRM']),
   deductStock: z.boolean().default(true),
-  customerName: optionalText, customerDocument: optionalText,
+  customerId: id.optional().nullable(), customerName: optionalText, customerDocument: optionalText,
   discount: money.default('0.00'), discountReason: text.optional(),
   items: z.array(z.strictObject({ productId: id, quantity: z.number().int().min(1).max(1000000), expectedPrice: money })).max(100).default([]),
   payments: z.array(paymentSchema).max(4).default([]),
@@ -23,6 +23,18 @@ export const openCashSchema = z.strictObject({ ...key, openingAmount: money })
 export const cashEntrySchema = z.strictObject({ ...key, direction: z.enum(['IN', 'OUT']), amount: money, reason: text })
 export const closeCashSchema = z.strictObject({ ...key, countedAmount: money, reason: text })
 export const cancelSaleSchema = z.strictObject({ ...key, reason: text })
+const customerDocument = z.string({ error: 'El DNI o documento debe ser texto.' }).trim()
+  .min(1, 'Ingresa el DNI o documento.').max(40, 'El documento es demasiado largo.').transform(value => value.toUpperCase())
+const customerName = z.string({ error: 'El nombre debe ser texto.' }).trim()
+  .min(1, 'Ingresa el nombre del cliente.').max(120, 'El nombre es demasiado largo.')
+const customerPhone = z.string({ error: 'El teléfono debe ser texto.' }).trim().max(40, 'El teléfono es demasiado largo.')
+  .transform(value => value || null).nullable().optional()
+const customerEmail = z.string({ error: 'El correo debe ser texto.' }).trim().max(120, 'El correo es demasiado largo.')
+  .transform(value => value || null).nullable().optional()
+const customerAddress = z.string({ error: 'La dirección debe ser texto.' }).trim().max(240, 'La dirección es demasiado larga.')
+  .transform(value => value || null).nullable().optional()
+export const customerLookupSchema = z.strictObject({ document: customerDocument })
+export const customerCreateSchema = z.strictObject({ document: customerDocument, name: customerName, phone: customerPhone, email: customerEmail, address: customerAddress })
 export const refundSchema = z.strictObject({
   ...key, sessionId: id.optional(), kind: z.enum(['RETURN', 'VOID']), reason: text,
   expectedAmount: money,

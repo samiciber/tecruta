@@ -685,6 +685,8 @@ model PosSale {
   id String @id @default(cuid())
   orderId String? @unique
   order Order? @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  customerId String?
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   userId String
   user User @relation("PosSaleActor", fields: [userId], references: [id], onDelete: Restrict)
   status PosSaleStatus @default(PENDING)
@@ -707,7 +709,23 @@ model PosSale {
 
   @@index([confirmedAt, userId])
   @@index([userId, createdAt])
+  @@index([customerId])
   @@map("pos_sales")
+}
+
+model Customer {
+  id        String   @id @default(cuid())
+  document  String   @unique
+  name      String
+  phone     String?
+  email     String?
+  address   String?
+  posSales  PosSale[]
+  shipments Shipment[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("customers")
 }
 
 model PosSaleItem {
@@ -898,6 +916,8 @@ model Shipment {
   id            String          @id @default(cuid())
   saleId        String?         @unique
   sale          PosSale?        @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  customerId    String?
+  customer      Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
   companyId     String?
   company       CourierCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
   companyName   String
@@ -921,6 +941,7 @@ model Shipment {
 
   @@index([status, deliveredAt])
   @@index([companyId])
+  @@index([customerId])
   @@index([createdAt])
   @@map("shipments")
 }

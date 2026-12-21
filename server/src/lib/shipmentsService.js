@@ -14,6 +14,7 @@ export function serializeShipment(shipment) {
   return {
     id: shipment.id,
     saleId: shipment.saleId,
+    customerId: shipment.customerId,
     companyId: shipment.companyId,
     companyName: shipment.companyName,
     recipientName: shipment.recipientName,
@@ -67,18 +68,31 @@ export async function createShipmentInTransaction(tx, user, input, { now = new D
   await cleanupExpiredShipments({ db: tx, now })
   const company = await tx.courierCompany.findUnique({ where: { id: input.companyId } })
   if (!company) throw httpError(400, 'La empresa de cargo seleccionada ya no existe.')
+  const customer = input.customerId ? await tx.customer.findUnique({ where: { id: input.customerId } }) : null
+  if (input.customerId && !customer) throw httpError(400, 'El cliente seleccionado ya no existe.')
+  if (!customer && !input.recipientName) throw httpError(400, 'Ingresa el nombre de quien recibe.')
+  const recipient = customer ? {
+    recipientName: customer.name,
+    recipientDocument: customer.document,
+    recipientPhone: customer.phone,
+    recipientEmail: customer.email,
+    recipientAddress: customer.address,
+  } : {
+    recipientName: input.recipientName,
+    recipientDocument: input.recipientDocument ?? null,
+    recipientPhone: input.recipientPhone ?? null,
+    recipientEmail: input.recipientEmail ?? null,
+    recipientAddress: input.recipientAddress ?? null,
+  }
   const code = await createUniqueCode(tx, randomCode)
   try {
     return await tx.shipment.create({
       data: {
         saleId: input.saleId ?? null,
+        customerId: customer?.id ?? null,
         companyId: company.id,
         companyName: company.name,
-        recipientName: input.recipientName,
-        recipientDocument: input.recipientDocument ?? null,
-        recipientPhone: input.recipientPhone ?? null,
-        recipientEmail: input.recipientEmail ?? null,
-        recipientAddress: input.recipientAddress ?? null,
+        ...recipient,
         isProvince: input.isProvince ?? null,
         destination: input.destination,
         department: input.department,

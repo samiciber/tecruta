@@ -7,8 +7,9 @@ export const companySchema = z.object({
 }).strict()
 
 export const shipmentSchema = z.object({
+  customerId: z.string().trim().max(60, 'El cliente es demasiado largo.').optional().nullable().transform((value) => value || null),
   companyId: z.string().trim().min(1, 'Selecciona una empresa de cargo.').max(64),
-  recipientName: z.string().trim().min(1, 'Ingresa el nombre de quien recibe.').max(120, 'El nombre es demasiado largo.'),
+  recipientName: z.string().trim().max(120, 'El nombre es demasiado largo.').optional().nullable().transform((value) => value || null),
   recipientDocument: z.string().trim().max(40, 'El documento es demasiado largo.').optional().nullable().transform((value) => value || null),
   recipientPhone: z.string().trim().max(40, 'El teléfono es demasiado largo.').optional().nullable().transform((value) => value || null),
   recipientEmail: z.string().trim().max(120, 'El correo es demasiado largo.').optional().nullable().transform((value) => value || null),

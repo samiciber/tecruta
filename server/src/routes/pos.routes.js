@@ -4,18 +4,38 @@ import { prisma } from '../lib/prisma.js'
 import { requireAuth, requireRole } from '../middleware/auth.js'
 import { asyncHandler } from '../middleware/errorHandler.js'
 import { validate } from '../middleware/validate.js'
-import { cashEntrySchema, closeCashSchema, confirmSaleSchema, openCashSchema, posSearchSchema, refundSchema, reportSchema, saleSchema, cancelSaleSchema } from '../lib/posSchemas.js'
+import { cashEntrySchema, closeCashSchema, confirmSaleSchema, openCashSchema, posSearchSchema, refundSchema, reportSchema, saleSchema, cancelSaleSchema, customerCreateSchema, customerLookupSchema } from '../lib/posSchemas.js'
 import { cancelPendingSale, cashBalance, closeCash, reconcileSuspendedCash, confirmSale, createSale, manualCash, openCash, paymentConfiguration, refundSale, saleInclude } from '../lib/posService.js'
 import { posReport, reportCsv, reportXlsx } from '../lib/posReports.js'
 import { fiscalGateway } from '../lib/fiscalGateway.js'
 import { serializeCompany } from '../lib/shipmentsService.js'
 import { amount } from '../../../src/utils/posMoney.js'
 
+const serializeCustomer = (customer) => ({
+  id: customer.id, document: customer.document, name: customer.name,
+  phone: customer.phone, email: customer.email, address: customer.address,
+})
+
 export function createPosRouter({ db = prisma } = {}) {
   const router = Router()
   router.use(requireAuth, requireRole('ADMIN', 'CASHIER'))
   router.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next() })
   router.get('/config', asyncHandler(async (_req, res) => res.json(await paymentConfiguration(db))))
+  router.get('/customers/lookup', asyncHandler(async (req, res) => {
+    const parsed = customerLookupSchema.safeParse(req.query)
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'DNI inválido.' })
+    const customer = await db.customer.findUnique({ where: { document: parsed.data.document } })
+    res.json({ found: Boolean(customer), customer: customer ? serializeCustomer(customer) : null })
+  }))
+  router.post('/customers', validate(customerCreateSchema), asyncHandler(async (req, res) => {
+    try {
+      const created = await db.customer.create({ data: req.body })
+      res.status(201).json(serializeCustomer(created))
+    } catch (error) {
+      if (error?.code === 'P2002') return res.status(409).json({ error: 'Ya existe un cliente con ese DNI.' })
+      throw error
+    }
+  }))
   router.put('/config', requireRole('ADMIN'), validate(z.strictObject({ allowMixed: z.boolean() })), asyncHandler(async (req, res) => {
     const setting = await db.siteSetting.upsert({ where: { key: 'posConfig' }, create: { key: 'posConfig', value: req.body }, update: { value: req.body } })
     res.json(setting.value)

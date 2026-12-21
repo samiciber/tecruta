@@ -9,6 +9,7 @@ export const saleInclude = {
   payments: true, refunds: { include: { items: true }, orderBy: { createdAt: 'asc' } },
   user: { select: { id: true, nombre: true, apellido: true } },
   approvedBy: { select: { id: true, nombre: true, apellido: true } },
+  customer: { select: { id: true, document: true, name: true, phone: true, email: true, address: true } },
 }
 const fail = (status, message) => { throw new InventoryError(status, message) }
 const json = value => JSON.parse(JSON.stringify(value))
@@ -189,8 +190,15 @@ export function createSale(db, user, input) {
     if (input.sessionId) await resolveCashSession(tx, user, input.sessionId)
     if (input.mode === 'PENDING' && input.shipment) fail(400, 'El envío por agencia se genera al confirmar el cobro.')
     const deductStock = input.orderId ? true : input.deductStock !== false
+    let customerId = input.orderId ? null : (input.customerId || null)
     let lines, customerName = input.customerName?.trim() || null, customerDocument = input.customerDocument?.trim() || null
     let subtotal = 0n, discount = money(input.discount)
+    if (customerId) {
+      const customer = await tx.customer.findUnique({ where: { id: customerId } })
+      if (!customer) fail(400, 'El cliente seleccionado ya no existe.')
+      customerName = customer.name
+      customerDocument = customer.document
+    }
     if (customerDocument && !customerName) fail(400, 'Indica el nombre del cliente identificado.')
     if (discount > 0n) { admin(user); if (!input.discountReason?.trim()) fail(400, 'Indica el motivo del descuento.') }
     if (input.orderId) {
@@ -231,7 +239,7 @@ export function createSale(db, user, input) {
       const { gross, ...fields } = line
       return { ...fields, lineTotal: amount(gross - allocation) }
     })
-    const sale = await tx.posSale.create({ data: { orderId: input.orderId ?? null, userId: user.id, deductStock, customerName, customerDocument,
+    const sale = await tx.posSale.create({ data: { orderId: input.orderId ?? null, customerId, userId: user.id, deductStock, customerName, customerDocument,
       subtotal: amount(subtotal), discount: amount(discount), total: amount(total), discountReason: discount ? input.discountReason : null,
       approvedById: discount ? user.id : null, items: { create: items }, payments: { create: plan } }, include: saleInclude })
     return input.mode === 'CONFIRM' ? confirm(tx, user, sale, input) : sale

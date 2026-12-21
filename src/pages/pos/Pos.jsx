@@ -75,10 +75,13 @@ function PosWorkspace({ user, token }) {
   const [operators, setOperators] = useState([])
   const [sales, setSales] = useState([])
   const [companies, setCompanies] = useState([])
-  const [shipping, setShipping] = useState({ enabled: false, isProvince: true, companyId: '', recipientName: '', recipientDocument: '', recipientPhone: '', recipientAddress: '', recipientEmail: '', department: '', province: '', district: '', agencyAddress: '' })
+  const [shipping, setShipping] = useState({ enabled: false, isProvince: true, companyId: '', department: '', province: '', district: '', agencyAddress: '' })
   const [cart, setCart] = useState([]), [query, setQuery] = useState(''), [found, setFound] = useState([]), [code, setCode] = useState('')
   const [payments, setPayments] = useState([newPayment()])
-  const [customer, setCustomer] = useState({ name: '', document: '' }), [discount, setDiscount] = useState('0.00'), [discountReason, setDiscountReason] = useState('')
+  const [customer, setCustomer] = useState({ id: '', document: '', name: '', phone: '', address: '', email: '' }), [discount, setDiscount] = useState('0.00'), [discountReason, setDiscountReason] = useState('')
+  const [customerLookup, setCustomerLookup] = useState({ status: 'idle', message: '' })
+  const [customerCreating, setCustomerCreating] = useState(false)
+  const [savingCustomer, setSavingCustomer] = useState(false)
   const [skipStock, setSkipStock] = useState(false)
   const [webId, setWebId] = useState(() => new URLSearchParams(location.search).get('order') || ''), [webOrder, setWebOrder] = useState(null), [pendingSale, setPendingSale] = useState(null)
   const [lastSale, setLastSale] = useState(null), [selectedSale, setSelectedSale] = useState(null)
@@ -102,9 +105,7 @@ function PosWorkspace({ user, token }) {
   const visibleSales = sales.filter(sale => (!salesStatus || sale.status === salesStatus) && [sale.id, sale.customerName, sale.orderId].join(' ').toLocaleLowerCase('es-PE').includes(salesQuery.trim().toLocaleLowerCase('es-PE')))
   useEffect(() => { const selected = new URLSearchParams(location.search).get('venta'); if (selected) setSelectedSale(sales.find(row => row.id === selected) || null) }, [location.search, sales])
   const frozen = busy || Boolean(attempt) || loadingWeb || recovering || Boolean(recoverable) || Boolean(recoveryProblem)
-  const suggestedRecipient = (customer.name.trim() || pendingSale?.customerName || (webOrder ? `${webOrder.customerNombre || ''} ${webOrder.customerApellido || ''}`.trim() : '')).trim()
-  const suggestedDocument = (customer.document || pendingSale?.customerDocument || '').trim()
-  const shippingReady = !shipping.enabled || Boolean(shipping.companyId && shipping.recipientName.trim() && shipping.department && shipping.province && shipping.district)
+  const shippingReady = !shipping.enabled || Boolean(customer.id && shipping.companyId && shipping.department && shipping.province && shipping.district)
   const subtotal = cart.reduce((sum, line) => sum + safe(line.price) * BigInt(Number.isInteger(line.quantity) ? line.quantity : 0), 0n)
   const total = pendingSale ? safe(pendingSale.total) : webOrder ? safe(webOrder.total) : subtotal >= safe(discount) ? subtotal - safe(discount) : 0n
   const paid = payments.reduce((sum, row) => sum + safe(row.amount), 0n)
@@ -114,7 +115,8 @@ function PosWorkspace({ user, token }) {
     ? (ready ? 'Modo prueba listo: se generará un comprobante de prueba.' : 'Modo prueba: completa productos, pago y verificación.')
     : !connected ? 'Sin conexión: los cobros están bloqueados.'
     : !(pendingSale || webOrder || cart.length) ? 'Agrega un producto para empezar.'
-    : shipping.enabled && !shippingReady ? 'Completa empresa, nombre y destino de Envío agencia.'
+    : shipping.enabled && !customer.id ? 'Busca o agrega un cliente por DNI para el envío.'
+    : shipping.enabled && !shippingReady ? 'Completa empresa, departamento, provincia y distrito del envío.'
     : !payments.length ? 'Agrega un método de pago.'
     : pendingAmount > 0n ? `Falta asignar ${sol(amount(pendingAmount))} al pago.`
     : pendingAmount < 0n ? `El pago excede el total en ${sol(amount(-pendingAmount))}.`
@@ -151,14 +153,6 @@ function PosWorkspace({ user, token }) {
     if (!shipping.enabled || shipping.companyId || !companies.length) return
     setShipping(current => ({ ...current, companyId: companies[0].id }))
   }, [companies, shipping.enabled, shipping.companyId])
-  useEffect(() => {
-    if (!shipping.enabled || shipping.recipientName.trim() || !suggestedRecipient) return
-    setShipping(current => ({ ...current, recipientName: suggestedRecipient }))
-  }, [shipping.enabled, shipping.recipientName, suggestedRecipient])
-  useEffect(() => {
-    if (!shipping.enabled || shipping.recipientDocument.trim() || !suggestedDocument) return
-    setShipping(current => ({ ...current, recipientDocument: suggestedDocument }))
-  }, [shipping.enabled, shipping.recipientDocument, suggestedDocument])
   useEffect(() => {
     let active = true
     Promise.all([api.getFooter(), api.getSiteSettings()])
@@ -232,17 +226,65 @@ function PosWorkspace({ user, token }) {
   const reset = () => {
     try { clearDraft(user.id, draftId.current) } catch { setRecoveryProblem('No se pudo limpiar el carrito local. Revisa su recuperación antes de iniciar otra venta.') }
     draftId.current = crypto.randomUUID(); setRecoverable(null); setReviewRecovery(false)
-    setCart([]); setLastIdentified(null); setCustomerOpen(false); setWebId(''); setWebOrder(null); setPendingSale(null); setDiscount('0.00'); setDiscountReason(''); setCustomer({ name: '', document: '' }); setPayments([newPayment(config.methods.some(method => method.key === 'cashOnDelivery') ? 'cashOnDelivery' : config.methods[0]?.key)]); setLastSale(null)
+    setCart([]); setLastIdentified(null); setCustomerOpen(false); setWebId(''); setWebOrder(null); setPendingSale(null); setDiscount('0.00'); setDiscountReason(''); setCustomer({ id: '', document: '', name: '', phone: '', address: '', email: '' }); setCustomerLookup({ status: 'idle', message: '' }); setCustomerCreating(false); setPayments([newPayment(config.methods.some(method => method.key === 'cashOnDelivery') ? 'cashOnDelivery' : config.methods[0]?.key)]); setLastSale(null)
     setSkipStock(false)
-    setShipping(current => ({ enabled: false, isProvince: true, companyId: current.companyId, recipientName: '', recipientDocument: '', recipientPhone: '', recipientAddress: '', recipientEmail: '', department: '', province: '', district: '', agencyAddress: '' }))
+    setShipping(current => ({ enabled: false, isProvince: true, companyId: current.companyId, department: '', province: '', district: '', agencyAddress: '' }))
   }
   const toggleShipping = enabled => setShipping(current => ({
     ...current,
     enabled,
     companyId: current.companyId || companies[0]?.id || '',
-    recipientName: current.recipientName || suggestedRecipient,
-    recipientDocument: current.recipientDocument || suggestedDocument,
   }))
+  const changeCustomerDocument = value => {
+    setCustomer({ id: '', document: value, name: '', phone: '', address: '', email: '' })
+    setCustomerLookup({ status: 'idle', message: '' })
+    setCustomerCreating(false)
+  }
+  const lookupCustomerByDocument = async () => {
+    const document = customer.document.trim()
+    if (!document) return notify('Ingresa el DNI o documento del cliente.', 'info')
+    setCustomerLookup({ status: 'searching', message: '' })
+    try {
+      const result = await api.pos.lookupCustomer(document, token)
+      if (result.found && result.customer) {
+        setCustomer({ id: result.customer.id, document: result.customer.document, name: result.customer.name, phone: result.customer.phone || '', address: result.customer.address || '', email: result.customer.email || '' })
+        setCustomerLookup({ status: 'found', message: 'Cliente encontrado en la base de datos.' })
+        setCustomerCreating(false)
+      } else {
+        setCustomer({ id: '', document: document.toUpperCase(), name: '', phone: '', address: '', email: '' })
+        setCustomerLookup({ status: 'missing', message: 'No se encontró un cliente con ese DNI.' })
+      }
+    } catch (error) {
+      setCustomerLookup({ status: 'idle', message: '' })
+      notify(error.message, 'error')
+    }
+  }
+  const saveNewCustomer = async () => {
+    if (!customer.document.trim()) return notify('Ingresa el DNI o documento del cliente.', 'error')
+    if (!customer.name.trim()) return notify('Ingresa el nombre del cliente.', 'error')
+    setSavingCustomer(true)
+    try {
+      const created = await api.pos.createCustomer({
+        document: customer.document.trim(),
+        name: customer.name.trim(),
+        phone: customer.phone.trim() || null,
+        address: customer.address.trim() || null,
+        email: customer.email.trim() || null,
+      }, token)
+      setCustomer({ id: created.id, document: created.document, name: created.name, phone: created.phone || '', address: created.address || '', email: created.email || '' })
+      setCustomerLookup({ status: 'found', message: 'Cliente registrado en la base de datos.' })
+      setCustomerCreating(false)
+      notify('Cliente registrado.', 'success')
+    } catch (error) {
+      if (error.status === 409) {
+        await lookupCustomerByDocument()
+      } else {
+        notify(error.message, 'error')
+      }
+    } finally {
+      setSavingCustomer(false)
+    }
+  }
   const confirmDiscardDraft = (keepPendingId = null, keepWebId = null) => {
     if (pendingSale?.id === keepPendingId) return true
     if (keepWebId && webOrder?.id === keepWebId) return true
@@ -278,6 +320,10 @@ function PosWorkspace({ user, token }) {
         if (sale.status !== 'PENDING') throw new Error('La venta guardada ya no está pendiente. Revisa el historial; no vuelvas a cobrarla.')
         setPendingSale(sale); setCart(sale.items.map(line => ({ id: line.productId, name: line.name, sku: line.sku, price: String(line.unitPrice), quantity: line.quantity, stock: null })))
         setSkipStock(sale.deductStock === false)
+        setCustomer(sale.customer
+          ? { id: sale.customer.id, document: sale.customer.document, name: sale.customer.name, phone: sale.customer.phone || '', address: sale.customer.address || '', email: sale.customer.email || '' }
+          : { id: '', document: sale.customerDocument || '', name: sale.customerName || '', phone: '', address: '', email: '' })
+        setCustomerLookup(sale.customer ? { status: 'found', message: 'Cliente encontrado en la base de datos.' } : { status: 'idle', message: '' })
       }
       draftId.current = recoverable.id; setRecoverable(null); setPayments([newPayment(config.methods.some(method => method.key === 'cashOnDelivery') ? 'cashOnDelivery' : config.methods[0]?.key)]); setReviewRecovery(true)
       notify('Carrito recuperado con datos consultados al servidor. Revisa precios y existencias; vuelve a introducir y verificar los pagos.'); navigate('/pos')
@@ -363,13 +409,14 @@ function PosWorkspace({ user, token }) {
       return simulateTestSale(plan)
     }
     const shipmentPayload = shipping.enabled ? {
+      customerId: customer.id || null,
       isProvince: shipping.isProvince,
       companyId: shipping.companyId,
-      recipientName: shipping.recipientName.trim(),
-      recipientDocument: shipping.recipientDocument.trim() || null,
-      recipientPhone: shipping.recipientPhone.trim() || null,
-      recipientAddress: shipping.recipientAddress.trim() || null,
-      recipientEmail: shipping.recipientEmail.trim() || null,
+      recipientName: customer.name.trim(),
+      recipientDocument: customer.document.trim() || null,
+      recipientPhone: customer.phone.trim() || null,
+      recipientAddress: customer.address.trim() || null,
+      recipientEmail: customer.email.trim() || null,
       destination: [shipping.department, shipping.province, shipping.district].filter(Boolean).join(' / '),
       department: shipping.department || null,
       province: shipping.province || null,
@@ -377,14 +424,20 @@ function PosWorkspace({ user, token }) {
       agencyAddress: shipping.agencyAddress.trim() || null,
     } : undefined
     if (pendingSale) return run(`/sales/${pendingSale.id}/confirm`, { requestId: crypto.randomUUID(), payments: plan, shipment: shipmentPayload })
-    return run('/sales', { requestId: draftId.current, mode, deductStock: !skipStock, ...(webOrder ? { orderId: webOrder.id, items: [], discount: '0.00' } : { items: cart.map(line => ({ productId: line.id, quantity: line.quantity, expectedPrice: line.price })), discount, discountReason: discountReason || undefined }), customerName: customer.name || null, customerDocument: customer.document || null, payments: plan, shipment: shipmentPayload })
+    return run('/sales', { requestId: draftId.current, mode, deductStock: !skipStock, ...(webOrder ? { orderId: webOrder.id, items: [], discount: '0.00' } : { items: cart.map(line => ({ productId: line.id, quantity: line.quantity, expectedPrice: line.price })), discount, discountReason: discountReason || undefined }), customerId: customer.id || null, customerName: customer.name || null, customerDocument: customer.document || null, payments: plan, shipment: shipmentPayload })
   }
   const openPending = sale => {
     if (frozen) return
     if (!confirmDiscardDraft(sale.id)) return
     reset(); setCustomerOpen(true); setPendingSale(sale); setCart(sale.items.map(line => ({ id: line.productId, name: line.name, sku: line.sku, price: String(line.unitPrice), quantity: line.quantity, stock: null })))
     setPayments(sale.payments.map(payment => ({ ...newPayment(payment.method), amount: String(payment.amount), received: String(payment.received), reference: payment.reference || '' })))
-    setCustomer({ name: sale.customerName || '', document: sale.customerDocument || '' }); setSkipStock(sale.deductStock === false); navigate('/pos')
+    const pendingCustomer = sale.customer
+    setCustomer(pendingCustomer
+      ? { id: pendingCustomer.id, document: pendingCustomer.document, name: pendingCustomer.name, phone: pendingCustomer.phone || '', address: pendingCustomer.address || '', email: pendingCustomer.email || '' }
+      : { id: '', document: sale.customerDocument || '', name: sale.customerName || '', phone: '', address: '', email: '' })
+    setCustomerLookup(pendingCustomer ? { status: 'found', message: 'Cliente encontrado en la base de datos.' } : { status: 'idle', message: '' })
+    setCustomerCreating(false)
+    setSkipStock(sale.deductStock === false); navigate('/pos')
   }
   const ticket = sale => { try { printPosTicket(sale, company) } catch (error) { notify(error.message, 'error') } }
   const copyShippingCode = async code => {
@@ -406,7 +459,7 @@ function PosWorkspace({ user, token }) {
       if (order.posSale) { const sale = await api.pos.sale(order.posSale.id, token); if (sale.status === 'PENDING') openPending(sale); else { setSelectedSale(sale); navigate('/pos/ventas') }; return }
       if (!['PENDING', 'CONFIRMED'].includes(order.status)) return notify('Este pedido ya no está pendiente de pago.', 'error')
       if (!confirmDiscardDraft(null, order.id)) return
-      reset(); navigate('/pos', { replace: true }); setWebId(order.id); setCustomerOpen(true); setWebOrder(order); setCustomer({ name: `${order.customerNombre} ${order.customerApellido}`, document: '' }); setPayments([{ ...newPayment(config.methods[0]?.key), amount: String(order.total) }])
+      reset(); navigate('/pos', { replace: true }); setWebId(order.id); setCustomerOpen(true); setWebOrder(order); setCustomer({ id: '', document: '', name: `${order.customerNombre} ${order.customerApellido}`, phone: '', address: '', email: '' }); setCustomerLookup({ status: 'idle', message: '' }); setPayments([{ ...newPayment(config.methods[0]?.key), amount: String(order.total) }])
     } catch (error) { notify(error.message, 'error') }
     finally { loadingWebRef.current = false; setLoadingWeb(false) }
   }
@@ -492,13 +545,82 @@ function PosWorkspace({ user, token }) {
                 <div className="mt-5 overflow-x-auto"><table className="pos-table"><thead><tr><th>Producto</th><th>Precio</th><th>Cantidad</th><th>Importe</th><th /></tr></thead><tbody>{(webOrder ? webOrder.items.map(line => ({ ...line, id: line.productId, price: String(line.unitPrice), stock: null })) : cart).map(line => <tr key={line.id} className={lastIdentified?.id === line.id ? 'bg-blue-50 dark:bg-blue-950/40' : ''}><td><strong>{line.name}</strong><small className="block font-mono text-xs text-slate-500 dark:text-slate-400">{line.sku}</small><small className="text-slate-500 dark:text-slate-400">{line.stock === null ? (webOrder || pendingSale?.orderId ? 'Reservado en pedido web' : 'Se revalidará al cobrar') : skipStock ? `Stock actual ${line.stock} · no se descontará` : `${line.stock} disponibles`}</small></td><td>{sol(line.price)}</td><td><input aria-label={`Cantidad ${line.name}`} type="number" min={1} max={1000000} className="pos-input w-20" disabled={Boolean(webOrder || pendingSale)} value={line.quantity} onChange={e => setCart(current => current.map(row => row.id === line.id ? { ...row, quantity: Math.max(1, Math.min(1000000, Number(e.target.value) || 1)) } : row))} /></td><td className="font-semibold">{sol(amount(safe(line.price) * BigInt(line.quantity)))}</td><td><button type="button" aria-label={`Retirar ${line.name}`} disabled={Boolean(webOrder || pendingSale)} className="pos-icon text-red-500" onClick={() => setCart(current => current.filter(row => row.id !== line.id))}><Trash2 size={16} /></button></td></tr>)}</tbody></table>{!cart.length && !webOrder && <div className="flex flex-col items-center gap-2 py-12 text-center text-slate-400"><Package size={38} strokeWidth={1.2} /><p className="font-semibold">Tu venta empieza con un producto</p><p className="text-xs">Usa el lector o la búsqueda manual.</p></div>}</div>
                 {!!cart.length && !pendingSale && !webOrder && <button type="button" className="pos-secondary mt-3" onClick={async () => { try { const fresh = await Promise.all(cart.map(line => api.inventory.lookup(line.sku, token))); setCart(current => current.map(line => { const product = fresh.find(row => row.id === line.id); return { ...line, price: String(product.price), stock: product.stock } })); notify('Precios y existencias actualizados. Revisa el total y los pagos.') } catch (error) { notify(error.message, 'error') } }}><RefreshCw size={14} /> Actualizar precios y stock</button>}
               </Panel>
-              <details className="pos-panel" open={customerOpen} onToggle={e=>setCustomerOpen(e.currentTarget.open)}><summary className="cursor-pointer font-semibold">Cliente o pedido por referencia</summary><p className="my-3 text-sm text-slate-500 dark:text-slate-400">Consumidor final no requiere datos. Completa estos campos solo si necesitas identificar al cliente o cargar una referencia.</p><div className="grid gap-3 sm:grid-cols-2"><label className="pos-label">Nombre (opcional)<input className="pos-input" value={customer.name} maxLength={120} disabled={Boolean(webOrder || pendingSale)} onChange={e => setCustomer(current => ({ ...current, name: e.target.value }))} placeholder="Consumidor final" /></label><label className="pos-label">Documento (opcional)<input className="pos-input" value={customer.document} maxLength={120} disabled={Boolean(webOrder || pendingSale)} onChange={e => setCustomer(current => ({ ...current, document: e.target.value }))} /></label></div><div className="mt-4 flex flex-wrap gap-2"><input aria-label="ID de pedido web" className="pos-input min-w-0 flex-1" value={webId} onChange={e => setWebId(e.target.value)} placeholder="ID de pedido web existente" /><button type="button" onClick={loadWeb} disabled={!webId.trim()} className="pos-secondary">Cargar pedido</button></div>{webOrder && <p className="mt-2 text-xs text-blue-600 dark:text-blue-400">Pedido {webOrder.id}: stock ya reservado. Este cobro no vuelve a descontarlo.</p>}</details>
+              <details id="pos-cliente" className="pos-panel" open={customerOpen} onToggle={e=>setCustomerOpen(e.currentTarget.open)}>
+                <summary className="cursor-pointer font-semibold">Cliente o pedido por referencia</summary>
+                <p className="my-3 text-sm text-slate-500 dark:text-slate-400">Para agregar un cliente escribe su DNI y pulsa Buscar. Si ya existe, se cargan sus datos; si no, podrás agregarlo como nuevo cliente.</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
+                    <label className="pos-label min-w-[200px] flex-1">DNI / Documento
+                      <input
+                        aria-label="DNI del cliente"
+                        className="pos-input font-mono"
+                        value={customer.document}
+                        maxLength={40}
+                        disabled={Boolean(webOrder || pendingSale) || Boolean(customer.id)}
+                        onChange={e => changeCustomerDocument(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void lookupCustomerByDocument() } }}
+                        placeholder="DNI o documento"
+                        autoComplete="off"
+                      />
+                    </label>
+                    <button type="button" className="pos-secondary" onClick={() => void lookupCustomerByDocument()} disabled={Boolean(webOrder || pendingSale) || Boolean(customer.id) || !customer.document.trim() || customerLookup.status === 'searching'}>
+                      {customerLookup.status === 'searching' ? 'Buscando…' : 'Buscar cliente'}
+                    </button>
+                    {customer.id && (
+                      <button type="button" className="pos-secondary" onClick={() => { setCustomer({ id: '', document: '', name: '', phone: '', address: '', email: '' }); setCustomerLookup({ status: 'idle', message: '' }); setCustomerCreating(false) }}>Buscar otro</button>
+                    )}
+                  </div>
+                  {customerLookup.status === 'found' && customer.id && (
+                    <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100 sm:col-span-2">
+                      <p className="font-semibold">Cliente registrado: {customer.name}</p>
+                      <p className="mt-1 text-xs">DNI {customer.document}{customer.phone ? ` · Tel. ${customer.phone}` : ''}{customer.email ? ` · ${customer.email}` : ''}</p>
+                      {customer.address && <p className="mt-1 text-xs">{customer.address}</p>}
+                    </div>
+                  )}
+                  {customerLookup.status === 'missing' && !customerCreating && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100 sm:col-span-2">
+                      <span>No se encontró un cliente con ese DNI.</span>
+                      <button type="button" className="pos-primary text-xs" onClick={() => setCustomerCreating(true)}>Agregar nuevo cliente</button>
+                    </div>
+                  )}
+                  {customerCreating && (
+                    <>
+                      <label className="pos-label">Nombre del cliente
+                        <input aria-label="Nombre del cliente" className="pos-input" value={customer.name} maxLength={120} onChange={e => setCustomer(current => ({ ...current, name: e.target.value }))} placeholder="Nombre y apellido" />
+                      </label>
+                      <label className="pos-label">Teléfono
+                        <input aria-label="Teléfono del cliente" className="pos-input" value={customer.phone} maxLength={40} onChange={e => setCustomer(current => ({ ...current, phone: e.target.value }))} placeholder="Teléfono" />
+                      </label>
+                      <label className="pos-label sm:col-span-2">Dirección
+                        <input aria-label="Dirección del cliente" className="pos-input" value={customer.address} maxLength={240} onChange={e => setCustomer(current => ({ ...current, address: e.target.value }))} placeholder="Dirección" />
+                      </label>
+                      <label className="pos-label sm:col-span-2">Correo (opcional)
+                        <input aria-label="Correo del cliente" type="email" className="pos-input" value={customer.email} maxLength={120} onChange={e => setCustomer(current => ({ ...current, email: e.target.value }))} placeholder="correo@ejemplo.com" />
+                      </label>
+                      <div className="flex flex-wrap gap-2 sm:col-span-2">
+                        <button type="button" className="pos-primary" onClick={() => void saveNewCustomer()} disabled={savingCustomer}>{savingCustomer ? 'Guardando…' : 'Guardar cliente'}</button>
+                        <button type="button" className="pos-secondary" onClick={() => setCustomerCreating(false)}>Cancelar</button>
+                      </div>
+                    </>
+                  )}
+                  {!customer.id && !customerCreating && customerLookup.status !== 'missing' && (
+                    <label className="pos-label sm:col-span-2">Nombre (opcional)
+                      <input className="pos-input" value={customer.name} maxLength={120} disabled={Boolean(webOrder || pendingSale)} onChange={e => setCustomer(current => ({ ...current, name: e.target.value }))} placeholder="Consumidor final" />
+                    </label>
+                  )}
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <input aria-label="ID de pedido web" className="pos-input min-w-0 flex-1" value={webId} onChange={e => setWebId(e.target.value)} placeholder="ID de pedido web existente" />
+                  <button type="button" onClick={loadWeb} disabled={!webId.trim()} className="pos-secondary">Cargar pedido</button>
+                </div>
+                {webOrder && <p className="mt-2 text-xs text-blue-600 dark:text-blue-400">Pedido {webOrder.id}: stock ya reservado. Este cobro no vuelve a descontarlo.</p>}
+              </details>
               <section className="pos-panel">
                 <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
                   <input type="checkbox" checked={shipping.enabled} disabled={testMode} onChange={e => toggleShipping(e.target.checked)} className="h-4 w-4" />
                   <Truck size={16} aria-hidden="true" /> Envío agencia
                 </label>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Genera una clave de 4 dígitos al confirmar la venta. Se completa con el nombre del cliente; solo indica empresa, departamento, provincia y distrito.</p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Genera una clave de 4 dígitos al confirmar la venta. Los datos de quien recibe se toman del cliente registrado; solo indica empresa, departamento, provincia y distrito.</p>
                 {testMode && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">No disponible en modo prueba.</p>}
                 {shipping.enabled && (
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -508,21 +630,21 @@ function PosWorkspace({ user, token }) {
                         {companies.map(company => <option key={company.id} value={company.id}>{company.name}</option>)}
                       </select>
                     </label>
-                    <label className="pos-label">Nombre de quien recibe
-                      <input aria-label="Nombre de quien recibe el envío" className="pos-input" maxLength={120} value={shipping.recipientName} onChange={e => setShipping(current => ({ ...current, recipientName: e.target.value }))} placeholder="Nombre de quien recibe" />
-                    </label>
-                    <label className="pos-label">DNI / Documento
-                      <input aria-label="DNI o documento del envío" className="pos-input" maxLength={40} value={shipping.recipientDocument} onChange={e => setShipping(current => ({ ...current, recipientDocument: e.target.value }))} placeholder="DNI o documento" />
-                    </label>
-                    <label className="pos-label">Teléfono
-                      <input aria-label="Teléfono del envío" className="pos-input" maxLength={40} value={shipping.recipientPhone} onChange={e => setShipping(current => ({ ...current, recipientPhone: e.target.value }))} placeholder="Teléfono de contacto" />
-                    </label>
-                    <label className="pos-label sm:col-span-2">Dirección del cliente
-                      <input aria-label="Dirección del cliente del envío" className="pos-input" maxLength={240} value={shipping.recipientAddress} onChange={e => setShipping(current => ({ ...current, recipientAddress: e.target.value }))} placeholder="Dirección de entrega o referencia" />
-                    </label>
-                    <label className="pos-label sm:col-span-2">Correo (opcional)
-                      <input aria-label="Correo del envío" type="email" className="pos-input" maxLength={120} value={shipping.recipientEmail} onChange={e => setShipping(current => ({ ...current, recipientEmail: e.target.value }))} placeholder="correo@ejemplo.com" />
-                    </label>
+                    <div className="sm:col-span-2">
+                      <p className="pos-label">Destinatario (cliente registrado)</p>
+                      {customer.id ? (
+                        <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100">
+                          <p className="font-semibold">{customer.name}</p>
+                          <p className="mt-1 text-xs">DNI {customer.document}{customer.phone ? ` · Tel. ${customer.phone}` : ''}{customer.email ? ` · ${customer.email}` : ''}</p>
+                          {customer.address && <p className="mt-1 text-xs">{customer.address}</p>}
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+                          <span>Busca o agrega el cliente por DNI arriba, en «Cliente o pedido por referencia», para completar el envío.</span>
+                          <button type="button" className="pos-secondary text-xs" onClick={() => { setCustomerOpen(true); document.getElementById('pos-cliente')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>Elegir cliente</button>
+                        </div>
+                      )}
+                    </div>
                     <label className="flex items-center gap-2 text-sm sm:col-span-2">
                       <input type="checkbox" checked={shipping.isProvince} onChange={e => setShipping(current => ({ ...current, isProvince: e.target.checked }))} className="h-4 w-4" />
                       Envío a provincia
@@ -537,9 +659,6 @@ function PosWorkspace({ user, token }) {
                       <input aria-label="Dirección de agencia del envío" className="pos-input" maxLength={240} value={shipping.agencyAddress} onChange={e => setShipping(current => ({ ...current, agencyAddress: e.target.value }))} placeholder="Opcional" />
                     </label>
                     {!companies.length && <p className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-2">No hay empresas de cargo guardadas. Agrégalas en Envíos por agencia.</p>}
-                    {(suggestedRecipient || suggestedDocument) && (shipping.recipientName !== suggestedRecipient || shipping.recipientDocument !== suggestedDocument) && (
-                      <button type="button" className="pos-secondary justify-self-start text-xs sm:col-span-2" onClick={() => setShipping(current => ({ ...current, recipientName: suggestedRecipient, recipientDocument: suggestedDocument }))}>Usar datos del cliente</button>
-                    )}
                   </div>
                 )}
               </section>

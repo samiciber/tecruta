@@ -104,3 +104,48 @@ test('envíos por agencia: empresas, destino único, dirección opcional, clave 
   const remaining = await request('/api/admin/shipments')
   assert.equal(remaining.data.pending.find((row) => row.id === second.data.id).companyName, 'Shalom')
 })
+
+test('envío por agencia jala los datos del cliente registrado por DNI', async () => {
+  const company = await request('/api/admin/courier-companies', { method: 'POST', body: { name: 'Olva QA' } })
+  assert.equal(company.status, 201)
+
+  const created = await request('/api/pos/customers', { method: 'POST', body: {
+    document: ' 45678912 ', name: ' Juan Cliente QA ', phone: ' 955444333 ',
+    address: ' Calle Cliente 789 ', email: ' juan@example.test ',
+  } })
+  assert.equal(created.status, 201)
+  assert.equal(created.data.document, '45678912')
+  assert.equal(created.data.name, 'Juan Cliente QA')
+  assert.equal((await request('/api/pos/customers', { method: 'POST', body: { document: '45678912', name: 'Duplicado QA' } })).status, 409)
+
+  const found = await request('/api/pos/customers/lookup?document=45678912')
+  assert.equal(found.status, 200)
+  assert.equal(found.data.found, true)
+  assert.equal(found.data.customer.id, created.data.id)
+  const missing = await request('/api/pos/customers/lookup?document=00000000')
+  assert.equal(missing.status, 200)
+  assert.equal(missing.data.found, false)
+
+  const shipment = await request('/api/admin/shipments', { method: 'POST', body: {
+    companyId: company.data.id,
+    customerId: created.data.id,
+    isProvince: true,
+    destination: 'La Libertad / Trujillo / Trujillo',
+    department: 'La Libertad', province: 'Trujillo', district: 'Trujillo',
+  } })
+  assert.equal(shipment.status, 201)
+  assert.match(shipment.data.code, /^\d{4}$/)
+  assert.equal(shipment.data.customerId, created.data.id)
+  assert.equal(shipment.data.recipientName, 'Juan Cliente QA')
+  assert.equal(shipment.data.recipientDocument, '45678912')
+  assert.equal(shipment.data.recipientPhone, '955444333')
+  assert.equal(shipment.data.recipientAddress, 'Calle Cliente 789')
+  assert.equal(shipment.data.recipientEmail, 'juan@example.test')
+
+  assert.equal((await request('/api/admin/shipments', { method: 'POST', body: {
+    companyId: company.data.id, customerId: 'no-existe', destination: 'Lima / Lima / Miraflores',
+  } })).status, 400)
+  assert.equal((await request('/api/admin/shipments', { method: 'POST', body: {
+    companyId: company.data.id, destination: 'Lima / Lima / Miraflores',
+  } })).status, 400)
+})
