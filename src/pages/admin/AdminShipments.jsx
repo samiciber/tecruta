@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { Copy, KeyRound, PackagePlus, RefreshCw, Search, Trash2, Truck } from 'lucide-react'
+import { Copy, KeyRound, PackagePlus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { api } from '../../services/api.js'
 import { useAuth } from '../../hooks/useAuth.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
@@ -50,7 +50,7 @@ async function copyText(text) {
   }
 }
 
-function ShipmentCode({ shipment, revealed, onReveal, onCopy }) {
+function ShipmentCode({ shipment, revealed, onReveal = () => {}, onCopy }) {
   if (!revealed) {
     return (
       <button
@@ -83,13 +83,15 @@ function ShipmentCode({ shipment, revealed, onReveal, onCopy }) {
 function ShipmentRow({ shipment, deliveredRow = false, revealed, onReveal, onCopy, onDeliver, deliveringId }) {
   return (
     <tr className="border-b border-paper-line last:border-0 dark:border-night-line">
-      <td className="px-4 py-3 text-sm font-medium text-ink dark:text-paper">{shipment.companyName}</td>
+      <td className="px-4 py-3 text-sm font-medium text-ink dark:text-paper">
+        <span className="block">{shipment.companyName}</span>
+        <span className="mt-2 block">
+          <ShipmentCode shipment={shipment} revealed={revealed} onReveal={onReveal} onCopy={onCopy} />
+        </span>
+      </td>
       <td className="px-4 py-3 text-sm text-ink dark:text-paper">{shipment.recipientName}</td>
       <td className="max-w-[280px] break-words px-4 py-3 text-sm text-ink dark:text-paper">{shipment.destination}</td>
       <td className="max-w-[280px] break-words px-4 py-3 text-sm text-ink-soft dark:text-paper/70">{shipment.agencyAddress || '—'}</td>
-      <td className="px-4 py-3">
-        <ShipmentCode shipment={shipment} revealed={revealed} onReveal={onReveal} onCopy={onCopy} />
-      </td>
       <td className="whitespace-nowrap px-4 py-3 text-xs text-ink-soft dark:text-paper/60">{formatLima(shipment.createdAt)}</td>
       {deliveredRow ? (
         <>
@@ -129,6 +131,7 @@ export default function AdminShipments() {
   const [companyBusy, setCompanyBusy] = useState(false)
   const [deliveringId, setDeliveringId] = useState(null)
   const [revealed, setRevealed] = useState(() => new Set())
+  const [lastCreated, setLastCreated] = useState(null)
 
   const selectedCompany = companies.find((company) => company.id === form.companyId)
   const isShalom = isShalomCompany(selectedCompany?.name)
@@ -150,6 +153,8 @@ export default function AdminShipments() {
       ])
       setPending(shipments.pending || [])
       setDelivered(shipments.delivered || [])
+      const currentShipments = [...(shipments.pending || []), ...(shipments.delivered || [])]
+      setLastCreated((current) => current && !currentShipments.some((row) => row.id === current.id) ? null : current)
       setCompanies(nextCompanies)
       setForm((current) => {
         const stillExists = nextCompanies.some((company) => company.id === current.companyId)
@@ -188,16 +193,18 @@ export default function AdminShipments() {
   }
 
   const addCompany = async (event) => {
-    event.preventDefault()
+    event?.preventDefault()
     const name = companyName.trim()
-    if (!name) return
+    if (!name || companyBusy) return
     setCompanyBusy(true)
     try {
       const created = await api.admin.createCourierCompany(name, token)
       setCompanies((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name)))
-      setForm((current) => ({ ...current, companyId: current.companyId || created.id }))
+      setForm((current) => ({ ...current, companyId: created.id }))
+      setSelectedAgencyId('')
+      setAgencyQuery('')
       setCompanyName('')
-      toast?.showToast(`Empresa «${created.name}» guardada.`, 'success')
+      toast?.showToast(`Empresa «${created.name}» agregada y seleccionada.`, 'success')
     } catch (err) {
       toast?.showToast(err.message, 'error')
     } finally {
@@ -232,10 +239,12 @@ export default function AdminShipments() {
     try {
       const created = await api.admin.createShipment(form, token)
       setPending((current) => [created, ...current])
+      setLastCreated(created)
+      setRevealed((current) => new Set(current).add(created.id))
       setForm((current) => ({ ...current, recipientName: '', destination: '', agencyAddress: '' }))
       setSelectedAgencyId('')
       setAgencyQuery('')
-      toast?.showToast('Envío registrado. Pulsa «Ver y copiar» en la lista para obtener su clave.', 'success')
+      toast?.showToast(`Envío registrado. Clave ${created.code} generada.`, 'success')
     } catch (err) {
       toast?.showToast(err.message, 'error')
     } finally {
@@ -287,8 +296,7 @@ export default function AdminShipments() {
         </p>
       )}
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">
-        <section className="card-surface p-5">
+      <section className="card-surface p-5">
           <div className="mb-4 flex items-center gap-2">
             <PackagePlus className="h-5 w-5 text-route" />
             <h2 className="font-display text-lg font-bold text-ink dark:text-paper">Registrar envío</h2>
@@ -296,6 +304,7 @@ export default function AdminShipments() {
           <form onSubmit={submitShipment} className="space-y-4">
             <Field label="Empresa de cargo">
               <select
+                aria-label="Empresa de cargo"
                 className="input-tr"
                 value={form.companyId}
                 onChange={(event) => changeCompany(event.target.value)}
@@ -305,6 +314,52 @@ export default function AdminShipments() {
                 {companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}
               </select>
             </Field>
+
+            {lastCreated && (
+              <div role="status" aria-live="polite" className="rounded-xl2 border border-emerald-300 bg-emerald-50 p-3 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-100">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold uppercase tracking-wide">Envío registrado · {lastCreated.companyName}</p>
+                    <p className="truncate text-sm font-medium">{lastCreated.recipientName}</p>
+                  </div>
+                  <ShipmentCode shipment={lastCreated} revealed onCopy={() => copyCode(lastCreated)} />
+                </div>
+                <p className="mt-2 text-xs opacity-80">Clave de 4 dígitos generada automáticamente. No se puede cambiar.</p>
+              </div>
+            )}
+
+            <div className="rounded-xl2 border border-paper-line bg-paper p-3 dark:border-night-line dark:bg-night">
+              <p className="mb-2 text-xs font-semibold text-ink-soft dark:text-paper/60">Agregar empresa de cargo</p>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  aria-label="Nueva empresa de cargo"
+                  className="input-tr min-w-0 flex-1"
+                  value={companyName}
+                  onChange={(event) => setCompanyName(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void addCompany() } }}
+                  placeholder="Ej. Olva Courier"
+                  maxLength={80}
+                  autoComplete="off"
+                />
+                <button type="button" className="btn-secondary" onClick={() => void addCompany()} disabled={companyBusy || !companyName.trim()}>
+                  {companyBusy ? 'Guardando…' : 'Agregar empresa'}
+                </button>
+              </div>
+              {companies.length === 0 ? (
+                <p className="mt-2 text-xs text-ink-soft dark:text-paper/60">Aún no hay empresas guardadas. Agrega una para poder registrar envíos.</p>
+              ) : (
+                <div className="mt-2 flex flex-wrap gap-2" aria-label="Empresas de cargo guardadas">
+                  {companies.map((company) => (
+                    <span key={company.id} className="inline-flex items-center gap-1 rounded-full border border-paper-line bg-white px-2.5 py-1 text-xs text-ink dark:border-night-line dark:bg-night-surface dark:text-paper">
+                      {company.name}
+                      <button type="button" onClick={() => removeCompany(company)} aria-label={`Quitar ${company.name}`} className="rounded p-0.5 text-signal-red hover:bg-signal-red/10">
+                        <Trash2 size={12} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {isShalom && (
               <div className="rounded-xl2 border border-paper-line bg-paper p-3 dark:border-night-line dark:bg-night">
@@ -325,6 +380,7 @@ export default function AdminShipments() {
                   </Field>
                   <Field label="Agencia Shalom de destino (opcional)">
                     <select
+                      aria-label="Agencia Shalom de destino (opcional)"
                       className="input-tr"
                       value={selectedAgencyId}
                       onChange={(event) => pickAgency(event.target.value)}
@@ -384,46 +440,6 @@ export default function AdminShipments() {
           </form>
         </section>
 
-        <section className="card-surface p-5">
-          <div className="mb-4 flex items-center gap-2">
-            <Truck className="h-5 w-5 text-route" />
-            <h2 className="font-display text-lg font-bold text-ink dark:text-paper">Empresas de cargo</h2>
-          </div>
-          <form onSubmit={addCompany} className="flex flex-wrap gap-2">
-            <input
-              aria-label="Nueva empresa de cargo"
-              className="input-tr min-w-0 flex-1"
-              value={companyName}
-              onChange={(event) => setCompanyName(event.target.value)}
-              placeholder="Ej. Olva Courier"
-              maxLength={80}
-            />
-            <button type="submit" className="btn-secondary" disabled={companyBusy || !companyName.trim()}>
-              {companyBusy ? 'Guardando…' : 'Guardar'}
-            </button>
-          </form>
-          {companies.length === 0 ? (
-            <p className="mt-3 text-sm text-ink-soft dark:text-paper/60">Aún no hay empresas guardadas. Agrega una para poder registrar envíos.</p>
-          ) : (
-            <ul className="mt-3 divide-y divide-paper-line rounded-xl2 border border-paper-line dark:divide-night-line dark:border-night-line">
-              {companies.map((company) => (
-                <li key={company.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm text-ink dark:text-paper">
-                  <span className="truncate">{company.name}</span>
-                  <button
-                    type="button"
-                    onClick={() => removeCompany(company)}
-                    aria-label={`Quitar ${company.name}`}
-                    className="rounded p-1.5 text-signal-red hover:bg-signal-red/10"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-
       <section className="card-surface overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 p-5 pb-3">
           <h2 className="font-display text-lg font-bold text-ink dark:text-paper">
@@ -439,10 +455,10 @@ export default function AdminShipments() {
           <div className="px-5 pb-5"><EmptyRow>No hay envíos pendientes.</EmptyRow></div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] text-left">
+            <table className="w-full min-w-[880px] text-left">
               <thead>
                 <tr className="border-b border-paper-line bg-paper text-xs uppercase tracking-wide text-ink-soft dark:border-night-line dark:bg-night dark:text-paper/50">
-                  {['Empresa', 'Destinatario', 'Destino', 'Dirección de agencia', 'Clave', 'Registrado', 'Acción'].map((label) => (
+                  {['Empresa y clave', 'Destinatario', 'Destino', 'Dirección de agencia', 'Registrado', 'Acción'].map((label) => (
                     <th key={label} className="px-4 py-2.5 font-medium">{label}</th>
                   ))}
                 </tr>
@@ -474,10 +490,10 @@ export default function AdminShipments() {
             <p className="text-xs text-ink-soft dark:text-paper/50">Se eliminan automáticamente 60 minutos después de marcarlos como entregados.</p>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1100px] text-left">
+            <table className="w-full min-w-[980px] text-left">
               <thead>
                 <tr className="border-b border-paper-line bg-paper text-xs uppercase tracking-wide text-ink-soft dark:border-night-line dark:bg-night dark:text-paper/50">
-                  {['Empresa', 'Destinatario', 'Destino', 'Dirección de agencia', 'Clave', 'Registrado', 'Entregado', 'Eliminación'].map((label) => (
+                  {['Empresa y clave', 'Destinatario', 'Destino', 'Dirección de agencia', 'Registrado', 'Entregado', 'Eliminación'].map((label) => (
                     <th key={label} className="px-4 py-2.5 font-medium">{label}</th>
                   ))}
                 </tr>
