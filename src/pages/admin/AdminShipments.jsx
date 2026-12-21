@@ -127,6 +127,7 @@ export default function AdminShipments() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [companyBusy, setCompanyBusy] = useState(false)
+  const [companiesOpen, setCompaniesOpen] = useState(false)
   const [deliveringId, setDeliveringId] = useState(null)
   const [revealed, setRevealed] = useState(() => new Set())
 
@@ -173,6 +174,9 @@ export default function AdminShipments() {
     const timer = window.setInterval(() => { void load({ silent: true }) }, 30000)
     return () => window.clearInterval(timer)
   }, [load])
+  useEffect(() => {
+    if (!loading && companies.length === 0) setCompaniesOpen(true)
+  }, [loading, companies.length])
 
   const patchForm = (field, value) => setForm((current) => ({ ...current, [field]: value }))
   const changeCompany = (companyId) => {
@@ -203,6 +207,7 @@ export default function AdminShipments() {
       setSelectedAgencyId('')
       setAgencyQuery('')
       setCompanyName('')
+      setCompaniesOpen(false)
       toast?.showToast(`Empresa «${created.name}» agregada y seleccionada.`, 'success')
     } catch (err) {
       toast?.showToast(err.message, 'error')
@@ -294,125 +299,16 @@ export default function AdminShipments() {
         </p>
       )}
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">
-        <section className="card-surface p-5">
-          <div className="mb-4 flex items-center gap-2">
-            <PackagePlus className="h-5 w-5 text-route" />
-            <h2 className="font-display text-lg font-bold text-ink dark:text-paper">Registrar envío</h2>
-          </div>
-          <form onSubmit={submitShipment} className="space-y-4">
-            <Field label="Empresa de cargo">
-              <select
-                aria-label="Empresa de cargo"
-                className="input-tr"
-                value={form.companyId}
-                onChange={(event) => changeCompany(event.target.value)}
-                disabled={busy || !companies.length}
-              >
-                {!companies.length && <option value="">Sin empresas guardadas</option>}
-                {companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}
-              </select>
-            </Field>
-
-            {isShalom && (
-              <div className="rounded-xl2 border border-paper-line bg-paper p-3 dark:border-night-line dark:bg-night">
-                <div className="mb-3 flex items-start gap-2 text-xs text-ink-soft dark:text-paper/60">
-                  <Search className="mt-0.5 h-4 w-4 shrink-0 text-route" />
-                  <p>
-                    Directorio referencial de agencias Shalom en todo el Perú (portal oficial). Elige una para completar el destino y la dirección; verifica la dirección antes de despachar.
-                  </p>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Buscar agencia Shalom">
-                    <input
-                      className="input-tr"
-                      value={agencyQuery}
-                      onChange={(event) => setAgencyQuery(event.target.value)}
-                      placeholder="Departamento, provincia, distrito o agencia"
-                    />
-                  </Field>
-                  <Field label="Agencia Shalom de destino (opcional)">
-                    <select
-                      aria-label="Agencia Shalom de destino (opcional)"
-                      className="input-tr"
-                      value={selectedAgencyId}
-                      onChange={(event) => pickAgency(event.target.value)}
-                    >
-                      <option value="">— Elegir agencia ({filteredAgencies.length}) —</option>
-                      {filteredAgencies.map((agency) => (
-                        <option key={agency.id} value={agency.id}>
-                          {agency.department} · {agency.province} · {agency.district} — {agency.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                </div>
-                {agencyQuery.trim() && filteredAgencies.length === 0 && (
-                  <p className="mt-2 text-xs text-signal-red">No hay agencias que coincidan con esa búsqueda.</p>
-                )}
-              </div>
-            )}
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Nombre de quien recibe" className="sm:col-span-2">
-                <input
-                  required
-                  maxLength={120}
-                  className="input-tr"
-                  value={form.recipientName}
-                  onChange={(event) => patchForm('recipientName', event.target.value)}
-                  placeholder="Nombre y apellido de quien recibe"
-                />
-              </Field>
-              <Field label="Destino" className="sm:col-span-2">
-                <input
-                  required
-                  maxLength={180}
-                  className="input-tr"
-                  value={form.destination}
-                  onChange={(event) => patchForm('destination', event.target.value)}
-                  placeholder="Departamento, provincia, distrito o agencia de destino"
-                />
-              </Field>
-              <Field label="Dirección de la agencia (opcional)" className="sm:col-span-2">
-                <input
-                  maxLength={240}
-                  className="input-tr"
-                  value={form.agencyAddress}
-                  onChange={(event) => patchForm('agencyAddress', event.target.value)}
-                  placeholder="Opcional: se completa al elegir una agencia Shalom"
-                />
-              </Field>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <button type="submit" className="btn-primary" disabled={busy || !companies.length || !form.companyId}>
-                {busy ? 'Registrando…' : 'Registrar envío'}
-              </button>
-              <p className="text-xs text-ink-soft dark:text-paper/50">La clave de 4 dígitos se genera automáticamente y no se puede cambiar.</p>
-            </div>
-          </form>
-        </section>
-
-        <div className="space-y-5">
-          <section role="status" aria-live="polite" className="rounded-xl2 border border-dashed border-emerald-300 bg-emerald-50 p-5 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100">
-            <p className="text-sm font-semibold text-emerald-900/70 dark:text-emerald-200/70">Última clave</p>
-            {latestKey ? (
-              <>
-                <p className="my-3 font-mono text-4xl font-bold tracking-[0.3em] text-ink dark:text-paper">{latestKey.code}</p>
-                <button type="button" onClick={() => copyCode(latestKey)} className="btn-secondary inline-flex items-center gap-2">
-                  <Copy size={15} /> Copiar al portapapeles
-                </button>
-              </>
-            ) : (
-              <p className="mt-3 text-sm text-emerald-900/70 dark:text-emerald-200/70">Registra un envío para mostrar aquí su clave de 4 dígitos.</p>
-            )}
-          </section>
-
-          <section className="card-surface p-5">
-          <div className="mb-4 flex items-center gap-2">
-            <Truck className="h-5 w-5 text-route" />
-            <h2 className="font-display text-lg font-bold text-ink dark:text-paper">Empresas de cargo</h2>
-          </div>
+      <details
+        open={companiesOpen}
+        onToggle={(event) => setCompaniesOpen(event.currentTarget.open)}
+        className="card-surface p-4"
+      >
+        <summary className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink dark:text-paper">
+          <Truck size={16} className="text-route" /> Empresas de cargo
+          <span className="font-normal text-ink-soft dark:text-paper/60">(agregar o quitar)</span>
+        </summary>
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
           <form onSubmit={addCompany} className="flex flex-wrap gap-2">
             <input
               aria-label="Nueva empresa de cargo"
@@ -428,9 +324,9 @@ export default function AdminShipments() {
             </button>
           </form>
           {companies.length === 0 ? (
-            <p className="mt-3 text-sm text-ink-soft dark:text-paper/60">Aún no hay empresas guardadas. Agrega una para poder registrar envíos.</p>
+            <p className="text-sm text-ink-soft dark:text-paper/60">Aún no hay empresas guardadas. Agrega una para poder registrar envíos.</p>
           ) : (
-            <ul className="mt-3 divide-y divide-paper-line rounded-xl2 border border-paper-line dark:divide-night-line dark:border-night-line">
+            <ul className="divide-y divide-paper-line rounded-xl2 border border-paper-line dark:divide-night-line dark:border-night-line">
               {companies.map((company) => (
                 <li key={company.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm text-ink dark:text-paper">
                   <span className="truncate">{company.name}</span>
@@ -446,9 +342,122 @@ export default function AdminShipments() {
               ))}
             </ul>
           )}
-          </section>
         </div>
-      </div>
+      </details>
+
+      <section className="card-surface p-5">
+        <div className="mb-4 flex items-center gap-2">
+          <PackagePlus className="h-5 w-5 text-route" />
+          <h2 className="font-display text-lg font-bold text-ink dark:text-paper">Registrar envío</h2>
+        </div>
+        <form onSubmit={submitShipment} className="space-y-5">
+          <Field label="Empresa de cargo">
+            <select
+              aria-label="Empresa de cargo"
+              className="input-tr"
+              value={form.companyId}
+              onChange={(event) => changeCompany(event.target.value)}
+              disabled={busy || !companies.length}
+            >
+              {!companies.length && <option value="">Sin empresas guardadas</option>}
+              {companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}
+            </select>
+          </Field>
+
+          {isShalom && (
+            <div className="rounded-xl2 border border-paper-line bg-paper p-3 dark:border-night-line dark:bg-night">
+              <div className="mb-3 flex items-start gap-2 text-xs text-ink-soft dark:text-paper/60">
+                <Search className="mt-0.5 h-4 w-4 shrink-0 text-route" />
+                <p>
+                  Directorio referencial de agencias Shalom en todo el Perú (portal oficial). Elige una para completar el destino y la dirección; verifica la dirección antes de despachar.
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Buscar agencia Shalom">
+                  <input
+                    className="input-tr"
+                    value={agencyQuery}
+                    onChange={(event) => setAgencyQuery(event.target.value)}
+                    placeholder="Departamento, provincia, distrito o agencia"
+                  />
+                </Field>
+                <Field label="Agencia Shalom de destino (opcional)">
+                  <select
+                    aria-label="Agencia Shalom de destino (opcional)"
+                    className="input-tr"
+                    value={selectedAgencyId}
+                    onChange={(event) => pickAgency(event.target.value)}
+                  >
+                    <option value="">— Elegir agencia ({filteredAgencies.length}) —</option>
+                    {filteredAgencies.map((agency) => (
+                      <option key={agency.id} value={agency.id}>
+                        {agency.department} · {agency.province} · {agency.district} — {agency.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+              {agencyQuery.trim() && filteredAgencies.length === 0 && (
+                <p className="mt-2 text-xs text-signal-red">No hay agencias que coincidan con esa búsqueda.</p>
+              )}
+            </div>
+          )}
+
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.55fr)] lg:items-start">
+            <div className="space-y-4">
+              <Field label="Nombre de quien recibe">
+                <input
+                  required
+                  maxLength={120}
+                  className="input-tr"
+                  value={form.recipientName}
+                  onChange={(event) => patchForm('recipientName', event.target.value)}
+                  placeholder="Nombre y apellido de quien recibe"
+                />
+              </Field>
+              <Field label="Destino">
+                <input
+                  required
+                  maxLength={180}
+                  className="input-tr"
+                  value={form.destination}
+                  onChange={(event) => patchForm('destination', event.target.value)}
+                  placeholder="Departamento, provincia, distrito o agencia de destino"
+                />
+              </Field>
+              <Field label="Dirección de la agencia (opcional)">
+                <input
+                  maxLength={240}
+                  className="input-tr"
+                  value={form.agencyAddress}
+                  onChange={(event) => patchForm('agencyAddress', event.target.value)}
+                  placeholder="Opcional: se completa al elegir una agencia Shalom"
+                />
+              </Field>
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="submit" className="btn-primary" disabled={busy || !companies.length || !form.companyId}>
+                  {busy ? 'Registrando…' : 'Registrar envío'}
+                </button>
+                <p className="text-xs text-ink-soft dark:text-paper/50">La clave de 4 dígitos se genera automáticamente y no se puede cambiar.</p>
+              </div>
+            </div>
+
+            <section role="status" aria-live="polite" className="rounded-xl2 border border-dashed border-emerald-300 bg-emerald-50 p-5 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100">
+              <p className="text-sm font-semibold text-emerald-900/70 dark:text-emerald-200/70">Última clave</p>
+              {latestKey ? (
+                <>
+                  <p className="my-3 font-mono text-4xl font-bold tracking-[0.3em] text-ink dark:text-paper">{latestKey.code}</p>
+                  <button type="button" onClick={() => copyCode(latestKey)} className="btn-secondary inline-flex items-center gap-2">
+                    <Copy size={15} /> Copiar al portapapeles
+                  </button>
+                </>
+              ) : (
+                <p className="mt-3 text-sm text-emerald-900/70 dark:text-emerald-200/70">Registra un envío para mostrar aquí su clave de 4 dígitos.</p>
+              )}
+            </section>
+          </div>
+        </form>
+      </section>
 
       <section className="card-surface overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 p-5 pb-3">
