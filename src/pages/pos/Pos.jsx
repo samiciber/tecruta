@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Banknote, BarChart3, Barcode, CheckCircle2, CreditCard, Package, Plus, Printer, RefreshCw, Search, ShoppingBag, Trash2 } from 'lucide-react'
+import { Banknote, BarChart3, Barcode, CheckCircle2, CreditCard, FlaskConical, Package, Plus, Printer, RefreshCw, Search, ShoppingBag, Trash2 } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth.js'
 import { api } from '../../services/api.js'
 import { cents, amount, returnCents } from '../../utils/posMoney.js'
@@ -67,6 +67,7 @@ function PosWorkspace({ user, token }) {
     whatsapp: storeConfig.whatsapp.number,
     email: storeConfig.social?.email || '',
   })
+  const [testMode, setTestMode] = useState(false)
   const [operators, setOperators] = useState([])
   const [sessions, setSessions] = useState([]), [sales, setSales] = useState([])
   const [cart, setCart] = useState([]), [query, setQuery] = useState(''), [found, setFound] = useState([]), [code, setCode] = useState('')
@@ -103,7 +104,7 @@ function PosWorkspace({ user, token }) {
   const subtotal = cart.reduce((sum, line) => sum + safe(line.price) * BigInt(Number.isInteger(line.quantity) ? line.quantity : 0), 0n)
   const total = pendingSale ? safe(pendingSale.total) : webOrder ? safe(webOrder.total) : subtotal >= safe(discount) ? subtotal - safe(discount) : 0n
   const paid = payments.reduce((sum, row) => sum + safe(row.amount), 0n)
-  const ready = Boolean(cash) && connected && (cart.length > 0 || webOrder) && paid === total && payments.length > 0 && payments.every(row => row.verified) && !frozen && !scanning && !reviewRecovery
+  const ready = (testMode || Boolean(cash)) && connected && (cart.length > 0 || webOrder) && paid === total && payments.length > 0 && payments.every(row => row.verified) && !frozen && !scanning && !reviewRecovery
   let expectedRefund = 0n
   if (selectedSale) for (const line of selectedSale.items) {
     const quantity = Number(refund.lines[line.id]?.quantity || 0), returned = line.returns.reduce((sum, row) => sum + row.quantity, 0)
@@ -111,6 +112,7 @@ function PosWorkspace({ user, token }) {
   }
   const notify = (text, kind = 'info') => setMessage({ text, kind })
   useEffect(() => { setMessage(null) }, [section])
+  useEffect(() => { if (section !== 'venta' && testMode) { reset(); setTestMode(false) } }, [section, testMode])
   const refresh = useCallback(async () => {
     const [nextConfig, nextCash, nextSales, nextFiscal, nextOperators] = await Promise.all([api.pos.config(token), api.pos.cash(token), api.pos.sales(token), api.pos.fiscal(token), api.inventory.listOperators(token)])
     setConfig(nextConfig); setSessions(nextCash); setSales(nextSales); setFiscal(nextFiscal)
@@ -143,11 +145,12 @@ function PosWorkspace({ user, token }) {
     if (['sales','payments','products','cash','refunds','low-stock'].includes(requested)) setFilters(current => ({ ...current, type: requested }))
   }, [location.search, setFilters])
   useEffect(() => {
+    if (testMode) { try { clearDraft(user.id, draftId.current) } catch { /* Modo prueba sin borrador real. */ } return }
     if (recoverable || recoveryProblem || attempt || recovering) return
     if (!cart.length && !webOrder && !pendingSale) { try { clearDraft(user.id, draftId.current) } catch { /* Do not remove another tab's draft. */ } return }
     try { saveDraft({ version: 1, id: draftId.current, userId: user.id, updatedAt: Date.now(), kind: pendingSale ? 'pending' : webOrder ? 'web' : 'cart', referenceId: pendingSale?.id || webOrder?.id || null, items: webOrder || pendingSale ? [] : cart.map(line => ({ sku: line.sku, quantity: line.quantity })), discount, discountReason }) }
     catch (error) { setRecoveryProblem(error.message || 'No se pudo guardar el carrito en este navegador. No inicies un cobro hasta recuperar el almacenamiento.'); }
-  }, [cart, webOrder, pendingSale, discount, discountReason, user.id, recoverable, attempt, recovering, recoveryProblem])
+  }, [cart, webOrder, pendingSale, discount, discountReason, user.id, recoverable, attempt, recovering, recoveryProblem, testMode])
   useEffect(() => {
     const sync = event => { if (event.key !== `tecruta:pos-attempt:${user.id}`) return; try { setAttempt(readAttempt(user.id)) } catch { setRecoveryProblem('Otra pestaña tiene un registro de cobro que no se pudo leer. Revisa el historial antes de continuar.') } }
     window.addEventListener('storage', sync); return () => window.removeEventListener('storage', sync)
@@ -187,6 +190,17 @@ function PosWorkspace({ user, token }) {
     if (keepWebId && webOrder?.id === keepWebId) return true
     if (!cart.length && !webOrder && !pendingSale) return true
     return window.confirm('Tienes una venta en curso. ¿Descartarla y continuar?')
+  }
+  const toggleTestMode = () => {
+    if (testMode) {
+      reset()
+      setTestMode(false)
+      notify('Modo prueba desactivado. No se modificaron datos.', 'info')
+      return
+    }
+    if ((cart.length || webOrder || pendingSale) && !window.confirm('Activar modo prueba descartará la venta actual sin guardarla. ¿Continuar?')) return
+    reset()
+    setTestMode(true)
   }
   const recoverCart = async () => {
     if (!recoverable || attempt || recovering || !connected) return
@@ -242,11 +256,53 @@ function PosWorkspace({ user, token }) {
     } catch (error) { notify(error.message || 'No se pudo asegurar la recuperación local; no se envió otro cobro.', 'error'); try { setAttempt(readAttempt(user.id)) } catch { setRecoveryProblem('No se pudo leer la operación local. Consulta el historial y contacta al administrador.') } }
     finally { busyRef.current = false; setBusy(false) }
   }
+  const simulateTestSale = plan => {
+    const lines = webOrder
+      ? webOrder.items.map(line => ({ name: line.name, sku: line.sku, quantity: Number(line.quantity), unitPrice: Number(line.unitPrice), lineTotal: Number(line.unitPrice) * Number(line.quantity) }))
+      : cart.map(line => ({ name: line.name, sku: line.sku, quantity: Number(line.quantity), unitPrice: Number(line.price), lineTotal: Number(line.price) * Number(line.quantity) }))
+    const salePayments = plan.map(row => {
+      const amountValue = Number(row.amount || 0)
+      const received = row.method === 'cashOnDelivery' ? Number(row.received || amountValue) : amountValue
+      return {
+        method: row.method,
+        amount: amountValue,
+        received,
+        change: row.method === 'cashOnDelivery' ? Math.max(0, received - amountValue) : 0,
+        reference: row.reference || '',
+      }
+    })
+    const testSale = {
+      id: `PRUEBA-${Date.now().toString(36).toUpperCase()}`,
+      status: 'CONFIRMED',
+      test: true,
+      confirmedAt: new Date().toISOString(),
+      user: { nombre: user.nombre, apellido: user.apellido },
+      customerName: customer.name || pendingSale?.customerName || null,
+      customerDocument: customer.document || pendingSale?.customerDocument || null,
+      orderId: webOrder?.id || pendingSale?.orderId || null,
+      items: lines,
+      subtotal: pendingSale ? Number(pendingSale.subtotal) : webOrder ? Number(webOrder.total) : Number(amount(subtotal)),
+      discount: pendingSale ? Number(pendingSale.discount || 0) : webOrder ? 0 : Number(amount(safe(discount))),
+      total: Number(amount(total)),
+      payments: salePayments,
+      refunds: [],
+    }
+    reset()
+    setLastSale(testSale)
+    setSelectedSale(null)
+    notify('Venta de prueba simulada. No se descontó stock, no se guardó la venta y no se modificó la caja.', 'success')
+  }
   const sell = mode => {
     if (frozen || reviewRecovery || scanning) return
-    if (!cash) return notify('Abre tu caja antes de operar.', 'error')
+    if (!testMode && !cash) return notify('Abre tu caja antes de operar.', 'error')
     const plan = (mode === 'PENDING' ? payments.filter(row => safe(row.amount) > 0n) : payments).map(row => ({ ...row, amount: row.amount || '0', received: row.method === 'cashOnDelivery' ? row.received || row.amount || '0' : row.amount || '0' }))
-    if (mode === 'CONFIRM' && !window.confirm(`Confirmar cobro de ${sol(amount(total))}. Verifica efectivo y abonos reales antes de continuar.`)) return
+    if (mode === 'CONFIRM' && !window.confirm(testMode
+      ? `Simular cobro de prueba por ${sol(amount(total))}. No se descontará stock ni se guardará la venta. ¿Continuar?`
+      : `Confirmar cobro de ${sol(amount(total))}. Verifica efectivo y abonos reales antes de continuar.`)) return
+    if (testMode) {
+      if (mode !== 'CONFIRM') return notify('En modo prueba no se guardan pagos pendientes.', 'info')
+      return simulateTestSale(plan)
+    }
     if (pendingSale) return run(`/sales/${pendingSale.id}/confirm`, { requestId: crypto.randomUUID(), sessionId: cash.id, payments: plan })
     return run('/sales', { requestId: draftId.current, sessionId: cash.id, mode, ...(webOrder ? { orderId: webOrder.id, items: [], discount: '0.00' } : { items: cart.map(line => ({ productId: line.id, quantity: line.quantity, expectedPrice: line.price })), discount, discountReason: discountReason || undefined }), customerName: customer.name || null, customerDocument: customer.document || null, payments: plan })
   }
@@ -294,8 +350,9 @@ function PosWorkspace({ user, token }) {
   const leave = () => true // Draft/attempt recovery is durable and scoped to this account.
   const cashBadge = <span className={`rounded-full px-3 py-2 text-xs font-bold ${cash ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'}`}>{cash ? '● Caja abierta' : '● Caja cerrada'}</span>
   return <WorkspaceShell beforeLeave={leave}><div className="pos-app">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><nav aria-label="Punto de venta" className="flex flex-wrap gap-2">{[['/pos', ShoppingBag, 'Venta actual'], ['/pos/ventas', CreditCard, 'Ventas y devoluciones'], ['/pos/reportes', BarChart3, 'Reportes']].map(([to, Icon, label])=><NavLink key={to} to={to} end className={({isActive})=>`pos-secondary ${isActive ? 'border-blue-500 text-blue-700 dark:text-blue-300' : ''}`}><Icon size={16} aria-hidden="true" />{label}</NavLink>)}</nav><Link to="/pos/caja" aria-label="Consultar mi turno de caja">{cashBadge}</Link></div>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><nav aria-label="Punto de venta" className="flex flex-wrap gap-2">{[['/pos', ShoppingBag, 'Venta actual'], ['/pos/ventas', CreditCard, 'Ventas y devoluciones'], ['/pos/reportes', BarChart3, 'Reportes']].map(([to, Icon, label])=><NavLink key={to} to={to} end className={({isActive})=>`pos-secondary ${isActive ? 'border-blue-500 text-blue-700 dark:text-blue-300' : ''}`}><Icon size={16} aria-hidden="true" />{label}</NavLink>)}</nav><div className="flex flex-wrap items-center gap-2">{isAdmin && section === 'venta' && <button type="button" onClick={toggleTestMode} aria-pressed={testMode} className={`pos-secondary inline-flex items-center gap-2 ${testMode ? 'border-amber-500 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100' : ''}`}><FlaskConical size={16} aria-hidden="true" />{testMode ? 'Salir de prueba' : 'Modo prueba'}</button>}<Link to="/pos/caja" aria-label="Consultar mi turno de caja">{cashBadge}</Link></div></div>
       <main id="contenido-panel" className="min-w-0 space-y-4">
+        {testMode && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"><div><strong>Modo prueba activo.</strong> Puedes escanear, cobrar y generar un comprobante de prueba. No se descuenta stock, no se guarda la venta y no se modifica la caja.</div><button type="button" className="font-semibold underline" onClick={toggleTestMode}>Salir de prueba</button></div>}
         {recoveryProblem && <div role="alert" className="rounded-xl border border-red-300 p-4 text-sm text-red-700 dark:text-red-300">{recoveryProblem} <Link className="font-bold underline" to="/pos/ventas">Ver historial de ventas</Link></div>}
         {recoverable && !attempt && <div role="status" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-blue-300 bg-blue-50 p-4 text-sm text-blue-950 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-100"><div><strong>Hay un carrito guardado de esta cuenta.</strong><p>Guardado {date(recoverable.updatedAt)}. No reserva stock ni confirma pagos.</p></div><div className="flex flex-wrap gap-2"><button className="pos-primary" disabled={recovering || !connected || draftExpired(recoverable)} onClick={recoverCart}>{recovering ? 'Consultando productos…' : 'Recuperar carrito'}</button><button className="pos-secondary" disabled={recovering} onClick={() => { if (window.confirm('Descartar solo el carrito local sin confirmar. No se borrará ninguna venta ni pedido. ¿Continuar?')) reset() }}>Descartar carrito guardado</button></div></div>}
         {message && <div role="status" className={`flex items-start justify-between gap-3 rounded-xl border p-4 text-sm ${message.kind === 'error' ? 'border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200' : 'border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200'}`}>{message.text}<button aria-label="Cerrar aviso" onClick={() => setMessage(null)}>×</button></div>}
@@ -305,8 +362,8 @@ function PosWorkspace({ user, token }) {
           {cart.length > 0 && !attempt && !recoverable && <p className="text-xs text-slate-500 dark:text-slate-400">Carrito guardado automáticamente para esta cuenta en este navegador. Los pagos deben verificarse al recuperar.</p>}
           {reviewRecovery && <label className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"><input type="checkbox" className="mt-1" onChange={e => { if (e.target.checked) setReviewRecovery(false) }} />Revisé los precios y existencias recuperados.</label>}
           <div className="flex items-end justify-between gap-3"><div><p className="pos-eyebrow">PUNTO DE VENTA</p><h1 className="text-2xl font-bold">{pendingSale ? 'Cobrar venta pendiente' : webOrder ? 'Cobrar pedido web' : 'Nueva venta'}</h1></div><button disabled={frozen} onClick={() => { if ((cart.length || webOrder || pendingSale) && !window.confirm('Descartar la venta sin guardar e iniciar una nueva?')) return; reset(); scanner.current?.focus() }} className="pos-secondary"><Plus size={16} /> Nueva venta</button></div>
-          {!cash && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Abre tu turno en <Link to="/pos/caja" className="font-bold underline">Caja</Link> antes de cobrar o guardar una venta.</div>}
-          {lastSale && <Panel title={statusLabel[lastSale.status]} subtitle={`Registro ${lastSale.id}`}><div className="flex flex-wrap items-center gap-3"><span className="text-2xl font-bold">{sol(lastSale.total)}</span>{lastSale.confirmedAt ? <button className="pos-primary" onClick={() => ticket(lastSale)}><Printer size={16} /> Imprimir ticket interno</button> : <button className="pos-primary" onClick={() => openPending(lastSale)}>Abrir para cobrar</button>}<Link to="/pos/ventas" className="pos-secondary">Ver historial</Link></div></Panel>}
+          {!cash && !testMode && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Abre tu turno en <Link to="/pos/caja" className="font-bold underline">Caja</Link> antes de cobrar o guardar una venta.</div>}
+          {lastSale && <Panel title={lastSale.test ? 'Venta de prueba (no guardada)' : statusLabel[lastSale.status]} subtitle={lastSale.test ? `Simulación ${lastSale.id}` : `Registro ${lastSale.id}`}><div className="flex flex-wrap items-center gap-3"><span className="text-2xl font-bold">{sol(lastSale.total)}</span>{lastSale.confirmedAt ? <button className="pos-primary" onClick={() => ticket(lastSale)}><Printer size={16} /> {lastSale.test ? 'Imprimir comprobante de prueba' : 'Imprimir ticket interno'}</button> : <button className="pos-primary" onClick={() => openPending(lastSale)}>Abrir para cobrar</button>}<Link to="/pos/ventas" className="pos-secondary">Ver historial</Link></div></Panel>}
 
           <fieldset disabled={frozen} className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_350px]">
             <div className="min-w-0 space-y-5">
@@ -325,8 +382,8 @@ function PosWorkspace({ user, token }) {
               <div className="pos-payment-scroll"><PaymentEditor rows={payments} setRows={setPayments} config={config} total={total} />
               <p className="my-4 flex justify-between border-t border-slate-200 pt-3 text-sm dark:border-slate-700"><span>Asignado a pagos</span><strong>{sol(amount(paid))}</strong></p>
               </div><div className="pos-checkout-actions"><button type="button" onClick={() => sell('CONFIRM')} disabled={!ready} className="pos-primary w-full py-3.5"><CheckCircle2 size={18} /> Confirmar venta y cobro</button>
-              {!pendingSale && <button type="button" disabled={!cash || !connected || frozen || scanning > 0 || (!cart.length && !webOrder)} onClick={() => sell('PENDING')} className="pos-secondary mt-2 w-full">Guardar pago pendiente</button>}
-              <p className="mt-3 text-center text-[11px] leading-5 text-slate-400">Comprobante interno · sin emisión fiscal SUNAT.<br />El servidor verifica precios y stock al confirmar.</p>
+              {!pendingSale && !testMode && <button type="button" disabled={!cash || !connected || frozen || scanning > 0 || (!cart.length && !webOrder)} onClick={() => sell('PENDING')} className="pos-secondary mt-2 w-full">Guardar pago pendiente</button>}
+              <p className="mt-3 text-center text-[11px] leading-5 text-slate-400">{testMode ? 'Modo prueba: no se descuenta stock ni se guarda la venta.' : 'Comprobante interno · sin emisión fiscal SUNAT.'}<br />El servidor verifica precios y stock al confirmar.</p>
               </div>
             </Panel>
           </fieldset>
