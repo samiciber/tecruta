@@ -38,14 +38,12 @@ export function primaryNavigation(role) {
     { to: '/pos', label: 'Vender', icon: 'sell' },
     { to: role === 'ADMIN' ? '/pedidos' : '/pos/pedidos', label: 'Pedidos', icon: 'orders' },
     ...(role === 'ADMIN' ? [{ to: '/envios', label: 'Envíos', icon: 'truck' }] : []),
-    { to: '/inventario', label: 'Inventario', icon: 'inventory' },
-    { to: '/pos/caja', label: role === 'ADMIN' ? 'Caja' : 'Mi caja', icon: 'cash' },
   ]
   return role === 'ADMIN' ? [{ to: '/', label: 'Inicio', icon: 'home' }, ...items, { to: '/mas', label: 'Más', icon: 'more' }] : items
 }
 export function isPrimaryActive(to, pathname, role) {
   if (to === '/mas') return pathname === '/mas' || panelGroups.some(group => group.items.some(([path]) => path === pathname))
-  if (to === '/pos') return pathname === '/pos' || role !== 'ADMIN' && ['/pos/ventas', '/pos/reportes'].includes(pathname)
+  if (to === '/pos') return pathname === '/pos' || pathname === '/pos/caja' || role !== 'ADMIN' && ['/pos/ventas', '/pos/reportes'].includes(pathname)
   return pathname === to || to === '/pedidos' && pathname === '/pos/pedidos'
 }
 

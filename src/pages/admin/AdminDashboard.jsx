@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, ArrowRight, ClipboardList, Package, ShoppingBag, Users, Wallet } from 'lucide-react'
+import { AlertTriangle, ArrowRight, ClipboardList, Package, ShoppingBag, Truck, Users, Wallet } from 'lucide-react'
 import { api } from '../../services/api.js'
 import { useAuth } from '../../hooks/useAuth.js'
 import { formatCurrency } from '../../utils/formatCurrency.js'
@@ -36,18 +36,18 @@ export default function AdminDashboard() {
       <div className="mb-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[
         ['/pos', ShoppingBag, 'Nueva venta', 'Escanear productos y cobrar.'],
         ['/pedidos', ClipboardList, 'Atender pedidos', 'Revisar pagos y preparar entregas.'],
-        ['/inventario', Package, 'Ir a almacén', 'Existencias, entradas y salidas.'],
-        ['/pos/caja', Wallet, 'Gestionar caja', 'Abrir, consultar o cerrar tu turno.'],
+        ['/envios', Truck, 'Envíos', 'Registrar envíos y claves de 4 dígitos.'],
+        ['/productos', Package, 'Productos', 'Precios, stock y ficha del catálogo.'],
       ].map(([to, Icon, label, hint], index) => <Link key={to} to={to} className={`workspace-action ${index === 0 ? 'workspace-action-primary' : ''}`}><span className="workspace-action-icon"><Icon size={24} aria-hidden="true" /></span><span className="font-semibold">{label}<small>{hint}</small></span></Link>)}</div>
       {error && <p role="alert" className="mb-3 text-sm text-signal-red">{error} <button type="button" onClick={load} className="underline">Reintentar</button></p>}
       {!data && !error && <p role="status" className="text-sm text-ink-soft dark:text-paper/60">Cargando resumen…</p>}
       {data && (
         <>
-          <div className="mb-5 flex flex-wrap gap-3" aria-label="Pendientes de atención"><Link to="/pedidos?estado=PENDING" className="btn-secondary">Atender {data.orders.pending} pedidos pendientes</Link><Link to="/pos/reportes?tipo=low-stock" className="btn-secondary">Ver productos con stock bajo</Link><Link to="/pos/caja?estado=OPEN#cash-history" className="btn-secondary">Revisar cajas abiertas</Link></div>
+          <div className="mb-5 flex flex-wrap gap-3" aria-label="Pendientes de atención"><Link to="/pedidos?estado=PENDING" className="btn-secondary">Atender {data.orders.pending} pedidos pendientes</Link><Link to="/envios" className="btn-secondary">Ver envíos</Link><Link to="/productos" className="btn-secondary">Ver productos</Link></div>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat icon={ClipboardList} label="Pedidos pendientes" value={data.orders.pending} to="/pedidos?estado=PENDING" tone={data.orders.pending > 0 ? 'warn' : 'default'} hint={`${data.orders.last7Days} en los últimos 7 días`} />
             <Stat icon={Wallet} label="Pedidos web cobrados (30 días)" value={formatCurrency(data.revenue30Days)} hint="Pedidos pagados, enviados y entregados. Consulta ventas POS en Reportes." />
-            <Stat icon={Package} label="Stock bajo / agotado" value={`${data.stock.low} / ${data.stock.out}`} to="/pos/reportes?tipo=low-stock" tone={data.stock.low + data.stock.out > 0 ? 'warn' : 'default'} hint={`Bajo = ${data.stock.threshold} o menos`} />
+            <Stat icon={Package} label="Stock bajo / agotado" value={`${data.stock.low} / ${data.stock.out}`} to="/productos" tone={data.stock.low + data.stock.out > 0 ? 'warn' : 'default'} hint={`Bajo = ${data.stock.threshold} o menos · ver en Productos`} />
             <Stat icon={Users} label="Clientes" value={data.customers} to="/clientes" />
           </div>
 

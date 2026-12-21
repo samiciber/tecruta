@@ -6,6 +6,7 @@ import { useAuth } from '../../hooks/useAuth.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { STORE_ORIGIN } from '../../app/urls.js'
 import ProductForm, { productToFormValues } from './ProductForm.jsx'
+import ProductStockPanel, { stockStatus } from './ProductStockPanel.jsx'
 
 const PRODUCTS_PER_PAGE = 25
 
@@ -31,14 +32,13 @@ function ProductRow({ product, categories, token, onSaved, onDeleted }) {
   const [draft, setDraft] = useState({
     price: product.price,
     compareAtPrice: product.compareAtPrice ?? '',
-    stock: product.stock,
-    stockReason: '',
     featured: product.featured,
     bestSeller: product.bestSeller,
     category: product.category,
   })
   const [saving, setSaving] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const [stockOpen, setStockOpen] = useState(false)
   const [savingFull, setSavingFull] = useState(false)
 
   // Sincroniza los campos cuando el producto cambia (guardado rápido,
@@ -47,8 +47,6 @@ function ProductRow({ product, categories, token, onSaved, onDeleted }) {
     setDraft({
       price: product.price,
       compareAtPrice: product.compareAtPrice ?? '',
-      stock: product.stock,
-      stockReason: '',
       featured: product.featured,
       bestSeller: product.bestSeller,
       category: product.category,
@@ -58,11 +56,9 @@ function ProductRow({ product, categories, token, onSaved, onDeleted }) {
   const dirty =
     Number(draft.price) !== product.price ||
     (draft.compareAtPrice === '' ? null : Number(draft.compareAtPrice)) !== product.compareAtPrice ||
-    Number(draft.stock) !== product.stock ||
     draft.featured !== product.featured ||
     draft.bestSeller !== product.bestSeller ||
     draft.category !== product.category
-  const stockChanged = Number(draft.stock) !== product.stock
 
   const set = (field) => (e) => {
     const value = e.target.type === 'checkbox' ? e.target.checked : e.target.value
@@ -77,8 +73,6 @@ function ProductRow({ product, categories, token, onSaved, onDeleted }) {
         {
           price: Number(draft.price),
           compareAtPrice: draft.compareAtPrice === '' ? null : Number(draft.compareAtPrice),
-          ...(stockChanged ? { stock: Number(draft.stock), expectedStock: product.stock } : {}),
-          stockReason: draft.stockReason.trim() || null,
           featured: draft.featured,
           bestSeller: draft.bestSeller,
           category: draft.category,
@@ -142,9 +136,19 @@ function ProductRow({ product, categories, token, onSaved, onDeleted }) {
     }
   }
 
+  const handleStockChanged = async () => {
+    try {
+      const fresh = await api.getProductBySlug(product.slug)
+      onSaved(fresh)
+    } catch (err) {
+      toast?.showToast(err.message, 'error')
+    }
+  }
+  const productStatus = stockStatus(product.stock)
+
   return (
     <>
-      <tr data-unsaved={dirty || expanded ? 'true' : undefined} className="border-b border-paper-line last:border-0 dark:border-night-line">
+      <tr data-unsaved={dirty || expanded || stockOpen ? 'true' : undefined} className="border-b border-paper-line last:border-0 dark:border-night-line">
         <td className="py-2.5 pr-3">
           <div className="flex items-center gap-2.5">
             <img src={product.image} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" />
@@ -177,16 +181,19 @@ function ProductRow({ product, categories, token, onSaved, onDeleted }) {
           />
         </td>
         <td className="py-2.5 pr-3">
-          <input type="number" value={draft.stock} onChange={set('stock')} className="input-tr h-9 w-20 py-0 text-xs" />
-          <input
-            type="text"
-            value={draft.stockReason}
-            onChange={set('stockReason')}
-            placeholder="Motivo"
-            aria-label={`Motivo del cambio de stock de ${product.name}`}
-            className="input-tr mt-1 h-8 w-28 py-0 text-xs"
-            maxLength={240}
-          />
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-sm font-bold text-ink dark:text-paper">{product.stock}</span>
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${productStatus.cls}`}>{productStatus.label}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => { setStockOpen((value) => !value); setExpanded(false) }}
+            aria-expanded={stockOpen}
+            aria-label={`Stock e historial de ${product.name}`}
+            className="mt-1 text-xs font-semibold text-route underline decoration-dotted underline-offset-2 hover:decoration-solid"
+          >
+            {stockOpen ? 'Ocultar stock' : 'Stock / movimiento'}
+          </button>
         </td>
         <td className="py-2.5 pr-3 text-center">
           <input type="checkbox" checked={draft.featured} onChange={set('featured')} className="h-4 w-4 rounded border-paper-line text-route dark:border-night-line" />
@@ -199,7 +206,7 @@ function ProductRow({ product, categories, token, onSaved, onDeleted }) {
             <button
               type="button"
               onClick={handleSave}
-              disabled={!dirty || saving || (stockChanged && !draft.stockReason.trim())}
+              disabled={!dirty || saving}
               className="flex h-8 w-8 items-center justify-center rounded-lg text-route transition-colors hover:bg-route-soft disabled:opacity-30 dark:hover:bg-route-softDark"
               aria-label="Guardar cambios rápidos"
               title="Guardar cambios rápidos"
@@ -208,7 +215,7 @@ function ProductRow({ product, categories, token, onSaved, onDeleted }) {
             </button>
             <button
               type="button"
-              onClick={() => setExpanded((v) => !v)}
+              onClick={() => setExpanded((value) => { const next = !value; if (next) setStockOpen(false); return next })}
               className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-ink/5 dark:text-paper/60 dark:hover:bg-paper/10"
               aria-label={expanded ? 'Ocultar edición completa' : 'Editar todo (imágenes, descripción, tags, specs)'}
               title="Editar todo (imágenes, descripción, tags, specs)"
@@ -247,6 +254,13 @@ function ProductRow({ product, categories, token, onSaved, onDeleted }) {
               onCancel={() => setExpanded(false)}
               onSubmit={handleFullSave}
             />
+          </td>
+        </tr>
+      )}
+      {stockOpen && (
+        <tr className="border-b border-paper-line last:border-0 dark:border-night-line">
+          <td colSpan={8} className="bg-paper px-3 py-4 dark:bg-night">
+            <ProductStockPanel product={product} token={token} onChanged={handleStockChanged} />
           </td>
         </tr>
       )}
@@ -396,8 +410,9 @@ export default function AdminProducts() {
       <ProductPagination page={currentPage} pages={pages} total={filtered.length} onChange={changePage} position="inferior" />
       {filtered.length === 0 && <p className="text-sm text-ink-soft dark:text-paper/60">No hay productos que coincidan con la búsqueda.</p>}
       <p className="text-xs text-ink-soft/70 dark:text-paper/40">
-        Precio, "antes de", stock, destacado y best seller: cambia el valor y presiona <Save className="inline h-3 w-3" /> para
-        guardar solo esa fila. Usa <Pencil className="inline h-3 w-3" /> para editar imágenes, descripción, tags y
+        Precio, "antes de", categoría, destacado y best seller: cambia el valor y presiona <Save className="inline h-3 w-3" /> para
+        guardar solo esa fila. Usa <strong>Stock / movimiento</strong> para ver el stock real, registrar entradas o salidas y consultar
+        sus últimos movimientos. Usa <Pencil className="inline h-3 w-3" /> para editar imágenes, descripción, tags y
         especificaciones completas.
       </p>
     </div>
