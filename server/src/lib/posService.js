@@ -53,9 +53,20 @@ async function lockCash(tx, id, user) {
   if (session.status !== 'OPEN') fail(409, 'La caja está cerrada. Abre un nuevo turno.')
   return session
 }
-async function cashEntry(tx, session, user, delta, kind, reason, sourceKey, reference = null) {
+// El POS ya no muestra caja: si no llega una sesión explícita, se reutiliza
+// o crea una sesión interna para conservar la trazabilidad existente.
+async function resolveCashSession(tx, user, requestedId) {
+  if (requestedId) return { session: await lockCash(tx, requestedId, user), automatic: false }
+  const existing = await tx.cashSession.findFirst({ where: { userId: user.id, status: 'OPEN' }, orderBy: { openedAt: 'desc' } })
+  if (existing) {
+    await tx.$queryRaw`SELECT id FROM cash_sessions WHERE id = ${existing.id} FOR UPDATE`
+    return { session: await tx.cashSession.findUnique({ where: { id: existing.id } }), automatic: true }
+  }
+  return { session: await tx.cashSession.create({ data: { userId: user.id, openingAmount: '0.00' } }), automatic: true }
+}
+async function cashEntry(tx, session, user, delta, kind, reason, sourceKey, reference = null, { allowNegative = false } = {}) {
   const balance = await cashBalance(tx, session)
-  if (balance + delta < 0n) fail(409, 'No hay efectivo suficiente en esta caja.')
+  if (!allowNegative && balance + delta < 0n) fail(409, 'No hay efectivo suficiente en esta caja.')
   if (balance + delta > 999999999999n) fail(409, 'El efectivo del turno supera el máximo permitido; concilia y registra un retiro autorizado.')
   return tx.cashEntry.create({ data: { sessionId: session.id, userId: user.id, kind, amount: amount(delta), reason, sourceKey, reference } })
 }
@@ -139,7 +150,7 @@ async function loadAndLockSale(tx, id) {
 async function confirm(tx, user, sale, input) {
   if (sale.status !== 'PENDING') fail(409, 'La venta ya fue confirmada o cancelada. Consulta el ticket existente.')
   if (user.role !== 'ADMIN' && sale.userId !== user.id) fail(403, 'Sólo puedes cobrar tus ventas pendientes.')
-  const session = await lockCash(tx, input.sessionId, user)
+  const { session } = await resolveCashSession(tx, user, input.sessionId)
   if (sale.orderId) {
     const order = await tx.order.findUnique({ where: { id: sale.orderId } })
     if (!['PENDING', 'CONFIRMED'].includes(order?.status)) fail(409, 'El pedido ya está pagado, cancelado o en despacho. No se puede volver a cobrar.')
@@ -168,7 +179,7 @@ async function confirm(tx, user, sale, input) {
 export function createSale(db, user, input) {
   return posOperation(db, user, 'CREATE_SALE', input, async tx => {
     await lockOrder(tx, input.orderId)
-    await lockCash(tx, input.sessionId, user)
+    if (input.sessionId) await resolveCashSession(tx, user, input.sessionId)
     let lines, customerName = input.customerName?.trim() || null, customerDocument = input.customerDocument?.trim() || null
     let subtotal = 0n, discount = money(input.discount)
     if (customerDocument && !customerName) fail(400, 'Indica el nombre del cliente identificado.')
@@ -234,7 +245,7 @@ export function refundSale(db, user, id, input) {
   return posOperation(db, user, `REFUND:${id}`, input, async tx => {
     const sale = await loadAndLockSale(tx, id)
     if (sale.status !== 'CONFIRMED') fail(409, 'La venta no admite más devoluciones.')
-    const session = await lockCash(tx, input.sessionId, user)
+    const { session, automatic } = await resolveCashSession(tx, user, input.sessionId)
     if (!input.verified) fail(400, 'Confirma que el reembolso fue realizado.')
     if (!(await paymentConfiguration(tx)).methods.some(method => method.key === input.method)) fail(409, 'Método de devolución no habilitado.')
     if (input.method !== cashMethod && !input.reference?.trim()) fail(400, 'Registra la referencia del reembolso digital.')
@@ -256,7 +267,7 @@ export function refundSale(db, user, id, input) {
     })) fail(400, 'Para anular debes devolver todas las unidades restantes.')
     if (money(input.expectedAmount) !== total) fail(409, 'El importe de devolución cambió. Recarga la venta antes de reembolsar.')
     const refund = await tx.posRefund.create({ data: { saleId: id, userId: user.id, sessionId: session.id, kind: input.kind, method: input.method, reference: input.reference || null, reason: input.reason, amount: amount(total), items: { create: items } } })
-    if (input.method === cashMethod && total) await cashEntry(tx, session, user, -total, 'REFUND', input.reason, `pos-refund:${refund.id}`, sale.id)
+    if (input.method === cashMethod && total) await cashEntry(tx, session, user, -total, 'REFUND', input.reason, `pos-refund:${refund.id}`, sale.id, { allowNegative: automatic })
     for (const item of [...items].sort((a, b) => sale.items.find(line => line.id === a.saleItemId).productId.localeCompare(sale.items.find(line => line.id === b.saleItemId).productId))) {
       const line = sale.items.find(row => row.id === item.saleItemId)
       await recordConfirmedMovement(tx, { productId: line.productId, type: 'POS_RETURN', direction: 'IN', quantity: item.quantity,

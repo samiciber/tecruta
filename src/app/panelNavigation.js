@@ -3,7 +3,7 @@ export const panelGroups = [
   { id: 'administracion', title: 'Administración', description: 'Personas y control del negocio.', items: [
     ['/usuarios', 'Personal y permisos', 'Crear usuarios, suspender accesos y restablecer contraseñas.'],
     ['/clientes', 'Clientes', 'Consultar las cuentas de clientes de la tienda.'],
-    ['/pos/reportes', 'Reportes', 'Ventas, pagos, devoluciones, caja y stock bajo.'],
+    ['/pos/reportes', 'Reportes', 'Ventas, pagos, devoluciones y stock bajo.'],
     ['/pos/ventas', 'Ventas y devoluciones', 'Consultar tickets y realizar correcciones autorizadas.'],
     ['/auditoria', 'Historial del personal', 'Consultar quién hizo cada cambio de acceso.'],
   ] },
@@ -43,7 +43,7 @@ export function primaryNavigation(role) {
 }
 export function isPrimaryActive(to, pathname, role) {
   if (to === '/mas') return pathname === '/mas' || panelGroups.some(group => group.items.some(([path]) => path === pathname))
-  if (to === '/pos') return pathname === '/pos' || pathname === '/pos/caja' || role !== 'ADMIN' && ['/pos/ventas', '/pos/reportes'].includes(pathname)
+  if (to === '/pos') return pathname === '/pos' || role !== 'ADMIN' && ['/pos/ventas', '/pos/reportes'].includes(pathname)
   return pathname === to || to === '/pedidos' && pathname === '/pos/pedidos'
 }
 

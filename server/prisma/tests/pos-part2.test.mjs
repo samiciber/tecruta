@@ -254,3 +254,34 @@ test('Admin no marca pagado desde una captura y devolucion parcial bloquea despa
   await assert.rejects(orders.changeOrderStatus(rt.db, order.id, 'SHIPPED', 'QA'), { status: 409 })
   assert.equal(await stock(p.id), 2)
 })
+
+test('Ventas, pendientes y devoluciones funcionan sin turno de caja visible', async () => {
+  const cashier = await rt.db.user.create({ data: { email: `qa-nocash-${key()}@example.test`, passwordHash: 'synthetic', nombre: 'QA', apellido: 'Sin turno', role: 'CASHIER', verified: true } })
+  const adminNoCash = await rt.db.user.create({ data: { email: `qa-nocash-admin-${key()}@example.test`, passwordHash: 'synthetic', nombre: 'QA', apellido: 'Admin sin turno', role: 'ADMIN', verified: true } })
+  const p = await product(3)
+  const sale = await svc.createSale(rt.db, cashier, schemas.saleSchema.parse({
+    requestId: key(), mode: 'CONFIRM',
+    items: [{ productId: p.id, quantity: 1, expectedPrice: '10.00' }],
+    payments: [{ method: 'cashOnDelivery', amount: '10.00', received: '10.00', verified: true }],
+  }))
+  assert.equal(sale.status, 'CONFIRMED'); assert.equal(await stock(p.id), 2)
+  const internal = await rt.db.cashSession.findFirst({ where: { userId: cashier.id, status: 'OPEN' } })
+  assert.ok(internal); assert.equal(String(internal.openingAmount), '0'); assert.equal(await svc.cashBalance(rt.db, internal), 1000n)
+
+  const pending = await svc.createSale(rt.db, cashier, schemas.saleSchema.parse({
+    requestId: key(), mode: 'PENDING',
+    items: [{ productId: p.id, quantity: 1, expectedPrice: '10.00' }], payments: [],
+  }))
+  const confirmed = await svc.confirmSale(rt.db, cashier, pending.id, schemas.confirmSaleSchema.parse({
+    requestId: key(), payments: [{ method: 'cashOnDelivery', amount: '10.00', verified: true }],
+  }))
+  assert.equal(confirmed.status, 'CONFIRMED'); assert.equal(await stock(p.id), 1)
+
+  const refunded = await svc.refundSale(rt.db, adminNoCash, sale.id, schemas.refundSchema.parse({
+    requestId: key(), kind: 'RETURN', reason: 'Devolución QA sin caja', method: 'cashOnDelivery', verified: true, expectedAmount: '10.00',
+    items: [{ saleItemId: sale.items[0].id, quantity: 1, restock: true }],
+  }))
+  assert.equal(refunded.status, 'RETURNED'); assert.equal(await stock(p.id), 2)
+  const adminInternal = await rt.db.cashSession.findFirst({ where: { userId: adminNoCash.id, status: 'OPEN' } })
+  assert.ok(adminInternal); assert.equal(await svc.cashBalance(rt.db, adminInternal), -1000n)
+})

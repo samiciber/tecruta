@@ -187,7 +187,7 @@ export function createAdminRouter({ uploadImage = uploadImageToCloudinary, uploa
       const { status, note } = parsed.data
       if (status === 'PAID') {
         const linked = await prisma.posSale.findUnique({ where: { orderId: req.params.id }, select: { confirmedAt: true } })
-        if (!linked?.confirmedAt) return res.status(409).json({ error: 'Registra el cobro verificado desde Punto de venta para conciliar pagos y caja. Una captura no confirma el dinero.' })
+        if (!linked?.confirmedAt) return res.status(409).json({ error: 'Registra el cobro verificado desde Punto de venta para conciliar el pago. Una captura no confirma el dinero.' })
       }
       const order = await changeOrderStatus(prisma, req.params.id, status, note, req.user.id)
 

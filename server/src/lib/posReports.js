@@ -26,7 +26,7 @@ export async function posReport(db, user, filters) {
         ...(userId ? { confirmedById: userId } : {}),
         ...(filters.productId ? { sale: { items: { some: { productId: filters.productId } } } } : {}) },
         include: { sale: { select: { orderId: true } } }, orderBy: { confirmedAt: 'desc' }, take: 10001,
-      })).map(row => ({ id: row.id, saleId: row.saleId, orderId: row.sale.orderId, userId: row.confirmedById, sessionId: row.sessionId,
+      })).map(row => ({ id: row.id, saleId: row.saleId, orderId: row.sale.orderId, userId: row.confirmedById,
         fecha: row.confirmedAt, method: row.method, amount: String(row.amount), received: String(row.received), change: String(row.change), reference: row.reference }))
       break
     case 'products': {
@@ -46,7 +46,7 @@ export async function posReport(db, user, filters) {
       rows = (await db.posRefund.findMany({ where: { createdAt: range, ...(userId ? { userId } : {}),
         ...(filters.method ? { method: filters.method } : {}), ...(filters.productId ? { items: { some: { saleItem: { productId: filters.productId } } } } : {}) },
         orderBy: { createdAt: 'desc' }, take: 10001,
-      })).map(row => ({ id: row.id, saleId: row.saleId, userId: row.userId, fecha: row.createdAt, method: row.method, amount: String(row.amount), reason: row.reason, reference: row.reference, kind: row.kind, sessionId: row.sessionId }))
+      })).map(row => ({ id: row.id, saleId: row.saleId, userId: row.userId, fecha: row.createdAt, method: row.method, amount: String(row.amount), reason: row.reason, reference: row.reference, kind: row.kind }))
       break
     case 'cash':
       rows = (await db.cashSession.findMany({ where: { openedAt: range, ...(userId ? { userId } : {}) }, orderBy: { openedAt: 'desc' }, take: 10001 }))

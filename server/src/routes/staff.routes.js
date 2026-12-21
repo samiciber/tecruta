@@ -59,13 +59,12 @@ export function createStaffRouter({ db = prisma } = {}) {
       if(!target||!STAFF_ROLES.includes(target.role))throw new AuthError(404,'Trabajador no encontrado.')
       // The primary recovery administrator cannot be demoted or suspended accidentally.
       if(target.ownerRecoveryEnabled && (req.body.isSuspended===true || req.body.role && req.body.role!=='ADMIN'))throw new AuthError(409,'Conserva activo al administrador principal de recuperación.')
-      if(req.body.role && req.body.role!==target.role && await tx.cashSession.count({where:{userId:target.id,status:'OPEN'}}))throw new AuthError(409,'El trabajador debe cerrar su caja antes de cambiar de rol. Puedes suspender el acceso inmediatamente.')
       const data={}
       if(req.body.username!==undefined)data.adminUsername=normalizeAdminUsername(req.body.username)
       if(req.body.role!==undefined)data.role=req.body.role
       if(req.body.isSuspended!==undefined)data.isSuspended=req.body.isSuspended
       const updated=await revokeStaff(tx,target,data)
-      await audit(tx,req.user.id,'STAFF_ACCESS_CHANGED',target.id,{reason:req.body.reason,before:{role:target.role,isSuspended:target.isSuspended,username:target.adminUsername},after:{role:updated.role,isSuspended:updated.isSuspended,username:updated.adminUsername},openCashPreserved:target.isSuspended!==updated.isSuspended})
+      await audit(tx,req.user.id,'STAFF_ACCESS_CHANGED',target.id,{reason:req.body.reason,before:{role:target.role,isSuspended:target.isSuspended,username:target.adminUsername},after:{role:updated.role,isSuspended:updated.isSuspended,username:updated.adminUsername}})
       return updated
     })
     res.json(publicStaff(user))

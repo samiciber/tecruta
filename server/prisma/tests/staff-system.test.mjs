@@ -136,7 +136,7 @@ test('restablecimiento administrativo cambia contraseña, cierra sesiones y perm
  assert.equal((await request('/api/pos/config',{token:workerToken})).status,200)
  assert.equal((await request('/api/auth/staff-change-password',{token:workerToken,body:{currentPassword:nextPassword,newPassword:initial}})).status,403)
 })
-test('suspender con caja abierta revoca todas las sesiones y conserva caja/historial',async()=>{
+test('suspender con caja abierta revoca sesiones y permite cambiar de rol sin bloquear',async()=>{
  const cash=await request('/api/pos/cash',{token:workerToken,body:{requestId:crypto.randomUUID(),openingAmount:'10.00'}});assert.equal(cash.status,200)
  const other=(await login('vendedor01',nextPassword)).data.token
  const suspend=await request('/api/admin/staff/'+worker.id,{method:'PATCH',body:{isSuspended:true,reason:'Baja de acceso solicitada'}});assert.equal(suspend.status,200)
@@ -145,9 +145,9 @@ test('suspender con caja abierta revoca todas las sesiones y conserva caja/histo
  assert.equal((await rt.db.cashSession.findUnique({where:{id:cash.data.id}})).status,'OPEN')
  assert.equal((await request('/api/admin/staff/'+worker.id,{method:'PATCH',body:{isSuspended:false,reason:'Reincorporación autorizada'}})).status,200)
  workerToken=(await login('vendedor01',nextPassword)).data.token
- assert.equal((await request('/api/admin/staff/'+worker.id,{method:'PATCH',body:{role:'WAREHOUSE',reason:'Reasignación de funciones'}})).status,409)
- assert.equal((await request(`/api/pos/cash/${cash.data.id}/close`,{token:workerToken,body:{requestId:crypto.randomUUID(),countedAmount:'10.00',reason:'Conciliación de turno QA'}})).status,200)
  assert.equal((await request('/api/admin/staff/'+worker.id,{method:'PATCH',body:{role:'WAREHOUSE',reason:'Reasignación de funciones'}})).status,200)
+ assert.equal((await rt.db.cashSession.findUnique({where:{id:cash.data.id}})).status,'OPEN')
+ await rt.db.cashSession.update({where:{id:cash.data.id},data:{status:'CLOSED',closedAt:new Date(),expectedAmount:'10.00',countedAmount:'10.00',difference:'0.00',closingNote:'Cierre de limpieza QA'}})
  workerToken=(await login('vendedor01',nextPassword)).data.token
  assert.equal((await request('/api/pos/config',{token:workerToken})).status,403)
  assert.equal((await request('/api/admin/inventory/summary',{token:workerToken})).status,200)
