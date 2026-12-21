@@ -87,6 +87,18 @@ inventoryRouter.get('/last-movements', canReadInventory, asyncHandler(async (req
   res.json(rows.filter(Boolean))
 }))
 
+inventoryRouter.get('/recent-out', canReadInventory, asyncHandler(async (req, res) => {
+  const days = Math.min(90, Math.max(1, Number(req.query.days) || 7))
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
+  const rows = await prisma.inventoryMovement.groupBy({
+    by: ['productId'],
+    where: { status: 'CONFIRMED', direction: 'OUT', occurredAt: { gte: since } },
+    _max: { occurredAt: true },
+    _count: { _all: true },
+  })
+  res.json(rows.map(row => ({ productId: row.productId, lastOutAt: row._max.occurredAt, count: row._count._all })))
+}))
+
 inventoryRouter.get('/lookup', canReadInventory, asyncHandler(async (req, res) => {
   const parsed = inventoryLookupSchema.safeParse(req.query)
   if (!parsed.success) return res.status(400).json({ error: 'Código de búsqueda inválido.' })

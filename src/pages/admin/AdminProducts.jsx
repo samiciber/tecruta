@@ -34,7 +34,7 @@ function ProductPagination({ page, pages, total, onChange, position }) {
   </nav>
 }
 
-function ProductRow({ product, categories, token, onSaved, onDeleted, lastMovement }) {
+function ProductRow({ product, categories, token, onSaved, onDeleted, lastMovement, recentOut }) {
   const toast = useContext(ToastContext)
   const [draft, setDraft] = useState({
     price: product.price,
@@ -216,6 +216,11 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
           ) : (
             <p className="mt-1 text-[11px] text-ink-soft/60 dark:text-paper/40">Sin movimientos</p>
           )}
+          {recentOut && lastMovement?.direction !== 'OUT' && (
+            <p className="mt-0.5 text-[10px] text-ink-soft/70 dark:text-paper/45">
+              Vendido/descontado: {movementTime(recentOut.lastOutAt)}
+            </p>
+          )}
         </td>
         <td className="py-2.5 pr-3 text-center">
           <input type="checkbox" checked={draft.featured} onChange={set('featured')} className="h-4 w-4 rounded border-paper-line text-route dark:border-night-line" />
@@ -296,11 +301,12 @@ export default function AdminProducts() {
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])
   const [lastMovements, setLastMovements] = useState({})
+  const [recentOut, setRecentOut] = useState({})
   const [movementRefresh, setMovementRefresh] = useState(0)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useWorkspacePreference('products-search', new URLSearchParams(location.search).get('buscar') || '')
   useEffect(() => { const requested = new URLSearchParams(window.location.search).get('buscar'); if (requested !== null) setSearch(requested) }, [])
-  const [stockFilter, setStockFilter] = useWorkspacePreference('products-stock-filter', 'all', (value) => ['all', 'out', 'negative', 'critical'].includes(value))
+  const [stockFilter, setStockFilter] = useWorkspacePreference('products-stock-filter', 'all', (value) => ['all', 'out', 'negative', 'critical', 'recent-out'].includes(value))
   const [showCreate, setShowCreate] = useState(false)
   const [creating, setCreating] = useState(false)
   const [page, setPage] = useState(1)
@@ -326,6 +332,7 @@ export default function AdminProducts() {
   }, [])
 
   const sortedProducts = useMemo(() => [...products].sort((a, b) => activityTime(b) - activityTime(a)), [products])
+  const productIdsKey = useMemo(() => products.map((product) => product.id).join(','), [products])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -333,12 +340,13 @@ export default function AdminProducts() {
       stockFilter === 'all' ||
       (stockFilter === 'out' && p.stock === 0) ||
       (stockFilter === 'negative' && p.stock < 0) ||
-      (stockFilter === 'critical' && p.stock <= 0)
+      (stockFilter === 'critical' && p.stock <= 0) ||
+      (stockFilter === 'recent-out' && Boolean(recentOut[p.id]))
     return sortedProducts.filter((p) => matchesStock(p) && (
       !q || p.name.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q)
       || (p.barcode || '').toLowerCase().includes(q) || (p.barcodes || []).some((code) => String(code).toLowerCase().includes(q))
     ))
-  }, [sortedProducts, search, stockFilter])
+  }, [sortedProducts, search, stockFilter, recentOut])
 
   const pages = Math.max(1, Math.ceil(filtered.length / PRODUCTS_PER_PAGE))
   const currentPage = Math.min(page, pages)
@@ -373,6 +381,28 @@ export default function AdminProducts() {
       })
     return () => { active = false }
   }, [visibleIdsKey, token, movementRefresh])
+  useEffect(() => {
+    let active = true
+    const load = async () => {
+      let rows
+      try {
+        rows = await api.inventory.recentOut(7, token)
+      } catch {
+        // Compatibilidad con una API anterior: usa el último movimiento de cada producto.
+        const ids = productIdsKey ? productIdsKey.split(',') : []
+        const chunks = []
+        for (let index = 0; index < ids.length; index += 50) chunks.push(ids.slice(index, index + 50))
+        const movements = chunks.length ? (await Promise.all(chunks.map((chunk) => api.inventory.lastMovements(chunk, token)))).flat() : []
+        const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000
+        rows = movements
+          .filter((row) => row.direction === 'OUT' && new Date(row.occurredAt || row.createdAt).getTime() >= cutoff)
+          .map((row) => ({ productId: row.productId, lastOutAt: row.occurredAt || row.createdAt, count: 1 }))
+      }
+      if (active) setRecentOut(Object.fromEntries(rows.map((row) => [row.productId, row])))
+    }
+    load().catch(() => { if (active) setRecentOut({}) })
+    return () => { active = false }
+  }, [token, movementRefresh, productIdsKey])
   const changePage = next => {
     if (next === currentPage) return
     if (listRef.current?.querySelector('[data-unsaved="true"]') && !window.confirm('Hay cambios sin guardar o un editor abierto. Al cambiar de página se descartarán sus cambios pendientes. ¿Continuar?')) return
@@ -432,6 +462,7 @@ export default function AdminProducts() {
             <option value="out">Sin stock (0)</option>
             <option value="negative">Stock negativo (&lt; 0)</option>
             <option value="critical">Sin stock o negativo (≤ 0)</option>
+            <option value="recent-out">Vendidos o descontados (7 días)</option>
           </select>
         </div>
         <div className="flex items-center gap-3">
@@ -480,6 +511,7 @@ export default function AdminProducts() {
                 onSaved={handleSaved}
                 onDeleted={handleDeleted}
                 lastMovement={lastMovements[product.id]}
+                recentOut={recentOut[product.id]}
               />
             ))}
           </tbody>

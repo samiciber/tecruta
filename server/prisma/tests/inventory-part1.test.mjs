@@ -212,6 +212,28 @@ test('Actividad reciente: movimientos y ediciones actualizan updatedAt para orde
   assert.ok(Date.parse(edited.data.updatedAt) >= afterMovement.updatedAt.getTime())
 })
 
+test('Filtro de salidas recientes incluye vendidos o descontados en los últimos 7 días', async () => {
+  const p = await rt.product(3)
+  const before = await inv('/recent-out?days=7', { user: rt.cashier })
+  assert.equal(before.status, 200)
+  assert.equal(before.data.some((row) => row.productId === p.id), false)
+
+  const recent = await service.createDraftMovement(rt.db, draft(p, { type: 'LOSS', direction: 'OUT', quantity: 1, reason: 'Descuento reciente QA' }))
+  await service.confirmDraftMovement(rt.db, recent.id, rt.admin.id)
+  const after = await inv('/recent-out?days=7', { user: rt.cashier })
+  const found = after.data.find((row) => row.productId === p.id)
+  assert.ok(found); assert.ok(found.count >= 1); assert.ok(found.lastOutAt)
+
+  const oldProduct = await rt.product(2)
+  const old = await service.createDraftMovement(rt.db, draft(oldProduct, {
+    type: 'LOSS', direction: 'OUT', quantity: 1, reason: 'Descuento antiguo QA',
+    occurredAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
+  }))
+  await service.confirmDraftMovement(rt.db, old.id, rt.admin.id)
+  const afterOld = await inv('/recent-out?days=7', { user: rt.cashier })
+  assert.equal(afterOld.data.some((row) => row.productId === oldProduct.id), false)
+})
+
 test('Pedido de varias lineas falla entero y reversion sin stock queda sin aplicar', async () => {
   const a = await rt.product(1), b = await rt.product(0)
   const body = checkout(a); body.items.push({ productId: b.id, quantity: 1 })
