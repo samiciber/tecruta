@@ -47,3 +47,17 @@ export async function ensureBarcodeAvailable(tx, value) {
   if (product || existing) throw new InventoryError(409, 'El código ya está asignado a un SKU o a otro producto.')
   return barcode
 }
+
+// Como ensureBarcodeAvailable, pero permite conservar el código que ya
+// pertenece al mismo producto al editarlo desde el formulario.
+export async function ensureProductBarcode(tx, value, productId) {
+  const barcode = normalizeBarcode(value)
+  await lockIdentifier(tx, barcode.normalizedCode)
+  const [product, existing] = await Promise.all([
+    tx.product.findUnique({ where: { sku: barcode.normalizedCode }, select: { id: true } }),
+    tx.productBarcode.findUnique({ where: { normalizedCode: barcode.normalizedCode }, select: { id: true, productId: true } }),
+  ])
+  if (product) throw new InventoryError(409, 'El código ya está asignado a un SKU.')
+  if (existing && existing.productId !== productId) throw new InventoryError(409, 'El código ya está asignado a otro producto.')
+  return { barcode, existing }
+}

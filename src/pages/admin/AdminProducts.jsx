@@ -155,6 +155,11 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-ink dark:text-paper">{product.name}</p>
               <p className="truncate font-mono text-xs text-ink-soft dark:text-paper/50">{product.slug}{product.sku ? ` · ${product.sku}` : ''}</p>
+              {(product.barcode || product.barcodes?.length > 0) && (
+                <p className="truncate font-mono text-[11px] text-ink-soft/90 dark:text-paper/45">
+                  Código: {product.barcode || product.barcodes[0]}{product.barcodes?.length > 1 ? ` · +${product.barcodes.length - 1}` : ''}
+                </p>
+              )}
             </div>
           </div>
         </td>
@@ -315,7 +320,8 @@ export default function AdminProducts() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return products
-    return products.filter((p) => p.name.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q))
+    return products.filter((p) => p.name.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q)
+      || (p.barcode || '').toLowerCase().includes(q) || (p.barcodes || []).some((code) => String(code).toLowerCase().includes(q)))
   }, [products, search])
 
   const pages = Math.max(1, Math.ceil(filtered.length / PRODUCTS_PER_PAGE))

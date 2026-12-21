@@ -76,11 +76,15 @@ export function serializeProduct(product) {
     .slice()
     .sort((a, b) => a.position - b.position)
     .map((img) => img.url)
+  const barcodes = (product.barcodes || []).map((row) => row.code)
+  const primaryBarcode = (product.barcodes || []).find((row) => row.kind === 'MANUFACTURER')?.code ?? null
 
   return {
     id: product.id,
     slug: product.slug,
     sku: product.sku ?? null,
+    barcode: primaryBarcode,
+    barcodes,
     name: product.name,
     searchText: product.searchText,
     brand: product.brand,

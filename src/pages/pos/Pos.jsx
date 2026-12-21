@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Banknote, BarChart3, Barcode, CheckCircle2, CreditCard, FlaskConical, Package, Plus, Printer, RefreshCw, Search, ShoppingBag, Trash2 } from 'lucide-react'
+import { Banknote, BarChart3, Barcode, Camera, CheckCircle2, CreditCard, FlaskConical, Package, Plus, Printer, RefreshCw, Search, ShoppingBag, Trash2 } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth.js'
 import { api } from '../../services/api.js'
 import { cents, amount, returnCents } from '../../utils/posMoney.js'
@@ -10,6 +10,7 @@ import WorkspaceShell from '../../components/admin/WorkspaceShell.jsx'
 import './pos.css'
 import WebOrdersQueue from './WebOrdersQueue.jsx'
 import SuspendedCash from './SuspendedCash.jsx'
+import CameraScanner from './CameraScanner.jsx'
 import { clearAttempt, clearDraft, draftExpired, readAttempt, readDraft, saveAttempt, saveDraft, withOperationLock } from '../../utils/posRecovery.js'
 import { useWorkspacePreference, useWorkspaceScroll } from '../../hooks/useWorkspaceMemory.js'
 import { STORE_ORIGIN } from '../../app/urls.js'
@@ -68,6 +69,7 @@ function PosWorkspace({ user, token }) {
     email: storeConfig.social?.email || '',
   })
   const [testMode, setTestMode] = useState(false)
+  const [cameraOpen, setCameraOpen] = useState(false)
   const [operators, setOperators] = useState([])
   const [sessions, setSessions] = useState([]), [sales, setSales] = useState([])
   const [cart, setCart] = useState([]), [query, setQuery] = useState(''), [found, setFound] = useState([]), [code, setCode] = useState('')
@@ -125,7 +127,11 @@ function PosWorkspace({ user, token }) {
   }
   const notify = (text, kind = 'info') => setMessage({ text, kind })
   useEffect(() => { setMessage(null) }, [section])
-  useEffect(() => { if (section !== 'venta' && testMode) { reset(); setTestMode(false) } }, [section, testMode])
+  useEffect(() => {
+    if (section === 'venta') return
+    setCameraOpen(false)
+    if (testMode) { reset(); setTestMode(false) }
+  }, [section, testMode])
   useEffect(() => {
     if (section !== 'venta' || pendingSale || webOrder) return
     if (window.matchMedia('(min-width: 1024px)').matches) window.requestAnimationFrame(() => scanner.current?.focus())
@@ -192,14 +198,19 @@ function PosWorkspace({ user, token }) {
     setFound([])
     window.requestAnimationFrame(() => (fromSearch ? searchRef.current : scanner.current)?.focus())
   }
-  const scan = () => {
-    if (!code.trim() || frozen) return
-    const scanned = code.trim(); setCode(''); setScanning(count => count + 1)
+  const lookupCode = rawCode => {
+    const scanned = String(rawCode || '').trim()
+    if (!scanned || frozen) return
+    setScanning(count => count + 1)
     scanQueue.current = scanQueue.current.then(async () => {
       try { const product = await api.inventory.lookup(scanned, token); addProduct(product) }
       catch (error) { notify(error.message, 'error') }
       finally { setScanning(count => count - 1) }
     })
+  }
+  const scan = () => {
+    if (!code.trim() || frozen) return
+    const scanned = code.trim(); setCode(''); lookupCode(scanned)
   }
   const reset = () => {
     try { clearDraft(user.id, draftId.current) } catch { setRecoveryProblem('No se pudo limpiar el carrito local. Revisa su recuperación antes de iniciar otra venta.') }
@@ -393,6 +404,12 @@ function PosWorkspace({ user, token }) {
                 <form onSubmit={e => { e.preventDefault(); scan() }} className="mb-3 flex gap-2"><div className="relative min-w-0 flex-1"><Barcode size={21} className="absolute left-3 top-3 text-blue-600" /><input ref={scanner} aria-label="Escanear código" className="pos-input pl-11 font-mono" value={code} onChange={e => setCode(e.target.value)} autoComplete="off" autoCapitalize="off" placeholder="SKU o código de barras + Enter" disabled={Boolean(webOrder || pendingSale)} /></div><button type="submit" className="pos-primary" disabled={Boolean(webOrder || pendingSale)}>Agregar</button></form>
                 <div className="relative"><Search size={17} className="absolute left-3 top-3 text-slate-400" /><input ref={searchRef} aria-label="Buscar productos" className="pos-input pl-10" placeholder="Buscar nombre, SKU o código (mín. 2 caracteres)" value={query} onChange={e => setQuery(e.target.value)} disabled={Boolean(webOrder || pendingSale)} /></div>
                 {found.length > 0 && !webOrder && !pendingSale && <div className="mt-2 max-h-48 overflow-auto rounded-lg border border-slate-200 dark:border-slate-700">{found.map(product => <button key={product.id} type="button" onClick={() => addProduct(product, true)} className="flex w-full items-center justify-between gap-2 border-b border-slate-100 p-3 text-left text-sm last:border-0 hover:bg-blue-50 dark:border-slate-800 dark:hover:bg-slate-800"><span><strong>{product.name}</strong><small className="block text-slate-500">{product.sku} · stock {product.stock}</small></span><span className="whitespace-nowrap font-semibold">{sol(product.price)}</span></button>)}</div>}
+                <div className="mb-1 mt-3 flex flex-wrap items-center gap-2">
+                  <button type="button" className="pos-secondary inline-flex items-center gap-2" disabled={Boolean(webOrder || pendingSale) || frozen} onClick={() => setCameraOpen(true)}>
+                    <Camera size={16} aria-hidden="true" /> Escanear con cámara
+                  </button>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Usa la cámara del celular para leer el código de barras.</span>
+                </div>
                 <div className="mt-5 overflow-x-auto"><table className="pos-table"><thead><tr><th>Producto</th><th>Precio</th><th>Cantidad</th><th>Importe</th><th /></tr></thead><tbody>{(webOrder ? webOrder.items.map(line => ({ ...line, id: line.productId, price: String(line.unitPrice), stock: null })) : cart).map(line => <tr key={line.id} className={lastIdentified?.id === line.id ? 'bg-blue-50 dark:bg-blue-950/40' : ''}><td><strong>{line.name}</strong><small className="block font-mono text-xs text-slate-500 dark:text-slate-400">{line.sku}</small><small className="text-slate-500 dark:text-slate-400">{line.stock === null ? webOrder || pendingSale?.orderId ? 'Reservado en pedido web' : 'Se revalidará al cobrar' : `${line.stock} disponibles`}</small></td><td>{sol(line.price)}</td><td><input aria-label={`Cantidad ${line.name}`} type="number" min={1} max={1000000} className="pos-input w-20" disabled={Boolean(webOrder || pendingSale)} value={line.quantity} onChange={e => setCart(current => current.map(row => row.id === line.id ? { ...row, quantity: Math.max(1, Math.min(1000000, Number(e.target.value) || 1)) } : row))} /></td><td className="font-semibold">{sol(amount(safe(line.price) * BigInt(line.quantity)))}</td><td><button type="button" aria-label={`Retirar ${line.name}`} disabled={Boolean(webOrder || pendingSale)} className="pos-icon text-red-500" onClick={() => setCart(current => current.filter(row => row.id !== line.id))}><Trash2 size={16} /></button></td></tr>)}</tbody></table>{!cart.length && !webOrder && <div className="flex flex-col items-center gap-2 py-12 text-center text-slate-400"><Package size={38} strokeWidth={1.2} /><p className="font-semibold">Tu venta empieza con un producto</p><p className="text-xs">Usa el lector o la búsqueda manual.</p></div>}</div>
                 {!!cart.length && !pendingSale && !webOrder && <button type="button" className="pos-secondary mt-3" onClick={async () => { try { const fresh = await Promise.all(cart.map(line => api.inventory.lookup(line.sku, token))); setCart(current => current.map(line => { const product = fresh.find(row => row.id === line.id); return { ...line, price: String(product.price), stock: product.stock } })); notify('Precios y existencias actualizados. Revisa el total y los pagos.') } catch (error) { notify(error.message, 'error') } }}><RefreshCw size={14} /> Actualizar precios y stock</button>}
               </Panel>
@@ -438,5 +455,6 @@ function PosWorkspace({ user, token }) {
         </>}
       </main>
       {section === 'venta' && (cart.length > 0 || webOrder) && <div className="pos-mobile-checkout"><span><small>Total a cobrar</small><strong>{sol(amount(total))}</strong></span><a href="#pos-checkout" className="pos-primary">Ir al cobro</a></div>}
+      <CameraScanner open={cameraOpen} onClose={() => setCameraOpen(false)} onDetected={(value) => { setCameraOpen(false); lookupCode(value) }} />
   </div></WorkspaceShell>
 }

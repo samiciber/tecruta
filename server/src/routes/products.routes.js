@@ -7,7 +7,7 @@ import { attachCatalogAttributes } from '../lib/catalogAttributes.js'
 
 export const productsRouter = Router()
 
-const includeRelations = { category: true, images: true, brandRef: true }
+const includeRelations = { category: true, images: true, brandRef: true, barcodes: { select: { code: true, kind: true }, orderBy: { createdAt: 'asc' } } }
 
 // GET /api/products
 // Query params opcionales: ?category=power-banks  ?brand=ugreen  ?q=cargador  ?featured=true

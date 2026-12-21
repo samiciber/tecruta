@@ -22,6 +22,7 @@ const emptyValues = {
   name: '',
   category: '',
   sku: '',
+  barcode: '',
   brand: '',
   price: '',
   compareAtPrice: '',
@@ -57,6 +58,7 @@ export function productToFormValues(product) {
     name: product.name || '',
     category: product.category || '',
     sku: product.sku || '',
+    barcode: product.barcode || '',
     brand: product.brand || '',
     price: product.price != null ? String(product.price) : '',
     compareAtPrice: product.compareAtPrice != null ? String(product.compareAtPrice) : '',
@@ -236,6 +238,7 @@ export default function ProductForm({ categories, initialValues, submitting, onS
       name: form.name.trim(),
       category: form.category,
       sku: form.sku.trim() || null,
+      barcode: form.barcode.trim() || null,
       brand: form.brand.trim() || null,
       price: Number(form.price),
       compareAtPrice: form.compareAtPrice === '' ? null : Number(form.compareAtPrice),
@@ -316,6 +319,21 @@ export default function ProductForm({ categories, initialValues, submitting, onS
             Best seller
           </label>
         </div>
+        <label className="mt-3 flex flex-col gap-1">
+          <span className="sr-only">Código de barras (opcional)</span>
+          <input
+            className="input-tr font-mono"
+            placeholder="Código de barras (opcional, ej: 7501234567890)"
+            value={form.barcode}
+            onChange={set('barcode')}
+            maxLength={128}
+            autoComplete="off"
+            aria-label="Código de barras (opcional)"
+          />
+          <span className="text-xs text-ink-soft dark:text-paper/60">
+            Se usa para escanear en Vender. Déjalo vacío si el producto no tiene. Se conserva con ceros iniciales.
+          </span>
+        </label>
       </div>
 
       {/* Imágenes */}

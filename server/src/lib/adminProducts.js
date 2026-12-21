@@ -1,9 +1,9 @@
 import { serializeProduct } from './serializers.js'
 import { changeStockFromProductEditor, InventoryError, recordConfirmedMovement } from './inventoryService.js'
-import { ensureSkuAvailable } from './productIdentity.js'
+import { ensureProductBarcode, ensureSkuAvailable } from './productIdentity.js'
 import { slugify } from './slug.js'
 
-const include = { category: true, images: true, brandRef: true }
+const include = { category: true, images: true, brandRef: true, barcodes: { select: { code: true, kind: true, normalizedCode: true }, orderBy: { createdAt: 'asc' } } }
 const bad = message => Object.assign(new Error(message), { status: 400 })
 const missing = () => Object.assign(new Error('Producto no encontrado.'), { status: 404 })
 const owns = (value, key) => Object.prototype.hasOwnProperty.call(value, key)
@@ -62,9 +62,40 @@ async function resolveProductSlug(tx, requested, name) {
   throw bad('No se pudo generar un slug único. Cambia el nombre del producto.')
 }
 
+async function syncPrimaryBarcode(tx, productId, value) {
+  const current = await tx.productBarcode.findFirst({
+    where: { productId, kind: 'MANUFACTURER' },
+    orderBy: { createdAt: 'asc' },
+  })
+  if (!value || !String(value).trim()) {
+    if (current) await tx.productBarcode.deleteMany({ where: { productId, kind: 'MANUFACTURER' } })
+    return
+  }
+  const { barcode, existing } = await ensureProductBarcode(tx, value, productId)
+  if (existing) {
+    if (current && current.id !== existing.id) {
+      await tx.productBarcode.delete({ where: { id: current.id } })
+      await tx.productBarcode.update({ where: { id: existing.id }, data: { kind: 'MANUFACTURER' } })
+    } else if (existing.kind !== 'MANUFACTURER') {
+      await tx.productBarcode.update({ where: { id: existing.id }, data: { kind: 'MANUFACTURER' } })
+    }
+    return
+  }
+  if (current) {
+    await tx.productBarcode.update({
+      where: { id: current.id },
+      data: { code: barcode.code, normalizedCode: barcode.normalizedCode, kind: 'MANUFACTURER' },
+    })
+  } else {
+    await tx.productBarcode.create({
+      data: { code: barcode.code, normalizedCode: barcode.normalizedCode, kind: 'MANUFACTURER', productId },
+    })
+  }
+}
+
 export async function createAdminProduct(db, input, userId = null) {
   return db.$transaction(async tx => {
-    const { category, images, brand, brandId, stock: targetStock = 0, expectedStock, stockReason, sku, slug, ...fields } = input
+    const { category, images, brand, brandId, stock: targetStock = 0, expectedStock, stockReason, sku, slug, barcode, ...fields } = input
     if (targetStock > 0 && !stockReason?.trim()) throw new InventoryError(400, 'Indica el motivo del saldo inicial.')
     const normalizedSku = await ensureSkuAvailable(tx, sku)
     const resolvedSlug = await resolveProductSlug(tx, slug, fields.name)
@@ -80,6 +111,14 @@ export async function createAdminProduct(db, input, userId = null) {
         data: { sku: await ensureSkuAvailable(tx, `TR-${row.id}`) },
         include,
       })
+    }
+    if (barcode && String(barcode).trim()) {
+      const { barcode: normalized, existing } = await ensureProductBarcode(tx, barcode, row.id)
+      if (!existing) {
+        await tx.productBarcode.create({
+          data: { code: normalized.code, normalizedCode: normalized.normalizedCode, kind: 'MANUFACTURER', productId: row.id },
+        })
+      }
     }
     await recordConfirmedMovement(tx, {
       productId: row.id,
@@ -108,7 +147,7 @@ export async function updateAdminProduct(db, id, input, userId = null) {
     await tx.$queryRaw`SELECT id FROM products WHERE id = ${id} FOR UPDATE`
     existing = await tx.product.findUnique({ where: { id } })
     if (!existing) throw missing()
-    const { category, images, brand, brandId, stock: targetStock, expectedStock, stockReason, sku, ...fields } = input
+    const { category, images, brand, brandId, stock: targetStock, expectedStock, stockReason, sku, barcode, ...fields } = input
     if (targetStock !== undefined && targetStock !== existing.stock) {
       if (!Number.isInteger(expectedStock)) throw bad('Actualiza el producto antes de modificar el stock; falta el saldo esperado.')
       if (expectedStock !== existing.stock) throw new InventoryError(409, 'El stock cambió desde que abriste el editor. Recarga antes de ajustar.')
@@ -120,6 +159,7 @@ export async function updateAdminProduct(db, id, input, userId = null) {
     await tx.product.update({ where: { id }, data: {
       ...fields, ...await categoryData(tx, category), ...brandData,
     } })
+    if (barcode !== undefined) await syncPrimaryBarcode(tx, id, barcode)
     if (targetStock !== undefined) {
       await changeStockFromProductEditor(tx, {
         productId: id,

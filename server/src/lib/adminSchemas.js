@@ -14,6 +14,9 @@ const stock = z.number({ error: 'El stock debe ser un número.' })
 const sku = z.string({ error: 'El SKU debe ser texto.' }).trim().max(40, 'El SKU no puede superar 40 caracteres.')
   .refine(value => !value || /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value), 'El SKU solo admite letras, números, puntos, guiones y guiones bajos.')
   .transform(value => value || null).nullable().optional()
+const barcode = z.string({ error: 'El código de barras debe ser texto.' }).trim().max(128, 'El código de barras es demasiado largo.')
+  .refine(value => !value || !/[\u0000-\u001f\u007f]/.test(value), 'El código de barras contiene caracteres no válidos.')
+  .transform(value => value || null).nullable().optional()
 const slug = text('El slug').regex(/^[a-zA-Z0-9]+(?:[-_][a-zA-Z0-9]+)*$/, 'El slug solo admite letras, números, guiones y guiones bajos.')
 const media = z.string({ error: 'La URL debe ser texto.' }).trim().max(2000, 'La URL es demasiado larga.')
   .refine(value => {
@@ -27,7 +30,7 @@ const productFields = {
   // El slug es opcional al crear: si no se envía, el servidor lo genera
   // automáticamente a partir del nombre (ver createAdminProduct).
   slug: slug.optional(),
-  name: text('El nombre'), category: text('La categoría'), sku,
+  name: text('El nombre'), category: text('La categoría'), sku, barcode,
   brand: optionalText(120), brandId: text('El ID de marca').nullable().optional(),
   price: money, compareAtPrice: money.nullable().optional(), stock: stock.optional(), expectedStock: stock.optional(), stockReason: optionalText(240),
   featured: boolean.optional(), bestSeller: boolean.optional(),
