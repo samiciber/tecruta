@@ -12,6 +12,8 @@ import WebOrdersQueue from './WebOrdersQueue.jsx'
 import SuspendedCash from './SuspendedCash.jsx'
 import { clearAttempt, clearDraft, draftExpired, readAttempt, readDraft, saveAttempt, saveDraft, withOperationLock } from '../../utils/posRecovery.js'
 import { useWorkspacePreference, useWorkspaceScroll } from '../../hooks/useWorkspaceMemory.js'
+import { STORE_ORIGIN } from '../../app/urls.js'
+import { storeConfig } from '../../config/storeConfig.js'
 
 const safe = value => { try { return cents(String(value || '0')) } catch { return 0n } }
 const sol = value => `S/ ${Number(value || 0).toFixed(2)}`
@@ -58,6 +60,13 @@ function PosWorkspace({ user, token }) {
   const scanner = useRef(null), scanQueue = useRef(Promise.resolve()), busyRef = useRef(false)
   const autoLoadedOrder = useRef('')
   const [config, setConfig] = useState({ methods: [], allowMixed: true })
+  const [company, setCompany] = useState({
+    name: storeConfig.name,
+    tradeName: storeConfig.name,
+    website: STORE_ORIGIN,
+    whatsapp: storeConfig.whatsapp.number,
+    email: storeConfig.social?.email || '',
+  })
   const [operators, setOperators] = useState([])
   const [sessions, setSessions] = useState([]), [sales, setSales] = useState([])
   const [cart, setCart] = useState([]), [query, setQuery] = useState(''), [found, setFound] = useState([]), [code, setCode] = useState('')
@@ -108,6 +117,26 @@ function PosWorkspace({ user, token }) {
     setOperators(nextOperators)
   }, [token])
   useEffect(() => { refresh().catch(error => notify(error.message, 'error')) }, [refresh])
+  useEffect(() => {
+    let active = true
+    Promise.all([api.getFooter(), api.getSiteSettings()])
+      .then(([footer, settings]) => {
+        if (!active) return
+        const business = settings?.storeBusiness || {}
+        setCompany({
+          name: business.legalName || footer?.brand || storeConfig.name,
+          tradeName: footer?.brand || storeConfig.name,
+          legalName: business.legalName || '',
+          ruc: business.ruc || '',
+          address: business.address || '',
+          website: STORE_ORIGIN,
+          whatsapp: footer?.whatsapp || storeConfig.whatsapp.number,
+          email: footer?.email || storeConfig.social?.email || '',
+        })
+      })
+      .catch(() => { /* El comprobante conserva los datos locales de respaldo. */ })
+    return () => { active = false }
+  }, [])
   useWorkspaceScroll(sessions.length > 0 || sales.length > 0)
   useEffect(() => {
     const requested = new URLSearchParams(location.search).get('tipo')
@@ -228,7 +257,7 @@ function PosWorkspace({ user, token }) {
     setPayments(sale.payments.map(payment => ({ ...newPayment(payment.method), amount: String(payment.amount), received: String(payment.received), reference: payment.reference || '' })))
     setCustomer({ name: sale.customerName || '', document: sale.customerDocument || '' }); navigate('/pos')
   }
-  const ticket = sale => { try { printPosTicket(sale) } catch (error) { notify(error.message, 'error') } }
+  const ticket = sale => { try { printPosTicket(sale, company) } catch (error) { notify(error.message, 'error') } }
   const loadWeb = async (selectedId = webId) => {
     if (frozen || loadingWebRef.current) return
     loadingWebRef.current = true; setLoadingWeb(true)
@@ -297,7 +326,7 @@ function PosWorkspace({ user, token }) {
               <p className="my-4 flex justify-between border-t border-slate-200 pt-3 text-sm dark:border-slate-700"><span>Asignado a pagos</span><strong>{sol(amount(paid))}</strong></p>
               </div><div className="pos-checkout-actions"><button type="button" onClick={() => sell('CONFIRM')} disabled={!ready} className="pos-primary w-full py-3.5"><CheckCircle2 size={18} /> Confirmar venta y cobro</button>
               {!pendingSale && <button type="button" disabled={!cash || !connected || frozen || scanning > 0 || (!cart.length && !webOrder)} onClick={() => sell('PENDING')} className="pos-secondary mt-2 w-full">Guardar pago pendiente</button>}
-              <p className="mt-3 text-center text-[11px] leading-5 text-slate-400">Ticket interno · sin emisión fiscal SUNAT.<br />El servidor verifica precios y stock al confirmar.</p>
+              <p className="mt-3 text-center text-[11px] leading-5 text-slate-400">Comprobante interno · sin emisión fiscal SUNAT.<br />El servidor verifica precios y stock al confirmar.</p>
               </div>
             </Panel>
           </fieldset>

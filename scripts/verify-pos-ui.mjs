@@ -10,6 +10,7 @@ const require = createRequire(import.meta.url)
 const qaTools = process.env.TECRUTA_QA_TOOLS || join(tmpdir(), 'tecruta-home-final-tools/node_modules')
 const { chromium } = require(join(qaTools, 'playwright-core'))
 process.env.CORS_ORIGIN = 'http://127.0.0.1:5199'
+process.env.CORS_ORIGINS = ''
 const rt = await createInventoryRuntime()
 const evidence = join(rt.root, process.env.TECRUTA_QA_EVIDENCE_DIR || 'docs/operacion-rapida/regresion-pos')
 mkdirSync(evidence, { recursive: true })
@@ -18,6 +19,11 @@ let browser, vite, page
 const check = text => { results.checks.push(text); console.log(text) }
 try {
   const api = await rt.start()
+  const bcrypt = (await rt.load('server/node_modules/bcryptjs/index.js')).default
+  const password = 'Pos-qa-2026!'
+  await rt.db.user.updateMany({ data: { passwordHash: await bcrypt.hash(password, 10), verified: true } })
+  const usernames = new Map([[rt.admin.id, 'adminpos'], [rt.cashier.id, 'cajeropos'], [rt.warehouse.id, 'almacenpos']])
+  for (const [id, adminUsername] of usernames) await rt.db.user.update({ where: { id }, data: { adminUsername } })
   await rt.db.paymentMethod.createMany({ data: ['cashOnDelivery','yape','plin','bankTransfer'].map(key => ({ key, label: key, active: true, config: {} })) })
   const p = await rt.product(5, { name: 'Cable USB-C de prueba', sku: 'TR-QA-POS-01', price: '19.90' })
   const second = await rt.product(4, { name: 'Cargador de prueba', sku: 'TR-QA-POS-02', price: '49.90' })
@@ -31,9 +37,18 @@ try {
   page = await context.newPage()
   page.on('pageerror', error => results.errors.push(error.message))
   const login = async user => {
-    await page.goto('http://127.0.0.1:5199')
-    await page.evaluate(token => localStorage.setItem('tecruta:token', JSON.stringify(token)), rt.auth(user))
-    await page.goto('http://127.0.0.1:5199/pos')
+    await page.goto('http://127.0.0.1:5199/iniciar-sesion')
+    await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
+    await page.reload()
+    await page.getByRole('textbox', { name: 'Usuario', exact: true }).fill(usernames.get(user.id))
+    await page.getByLabel('Contraseña', { exact: true }).fill(password)
+    await page.getByRole('button', { name: 'Ingresar al panel', exact: true }).click()
+    if (user.role === 'WAREHOUSE') {
+      await page.waitForURL('**/inventario')
+    } else {
+      await page.waitForURL(url => !url.pathname.startsWith('/iniciar-sesion'))
+      await page.goto('http://127.0.0.1:5199/pos')
+    }
   }
   const capture = async name => {
     await page.waitForTimeout(200)
@@ -42,7 +57,11 @@ try {
     results.captures.push(name); console.log('Captura: ' + name)
   }
   const theme = async dark => { if (await page.evaluate(() => document.documentElement.classList.contains('dark')) !== dark) await page.getByRole('button', { name: /Cambiar a modo/ }).click() }
-  const nav = async key => { if (key === 'Caja') return page.getByRole('navigation', { name: 'Secciones del panel' }).getByRole('link', { name: /^(Mi caja|Caja)$/ }).click(); if (key === 'Venta') return page.getByRole('navigation', { name: 'Secciones del panel' }).getByRole('link', { name: 'Vender', exact: true }).click(); return page.getByRole('navigation', { name: 'Punto de venta' }).getByRole('link', { name: key, exact: true }).click() }
+  const nav = async key => {
+    if (key === 'Caja') return page.getByRole('link', { name: 'Consultar mi turno de caja', exact: true }).click()
+    if (key === 'Venta') return page.getByRole('navigation', { name: 'Punto de venta' }).getByRole('link', { name: 'Venta actual', exact: true }).click()
+    return page.getByRole('navigation', { name: 'Punto de venta' }).getByRole('link', { name: key, exact: true }).click()
+  }
   const scan = async () => {
     const input = page.getByRole('textbox', { name: 'Escanear código', exact: true })
     await input.fill('0000123456789')
