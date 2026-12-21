@@ -35,8 +35,8 @@ function PaymentEditor({ rows, setRows, config, total }) {
         {row.method === 'cashOnDelivery' ? <label className="pos-label">Efectivo recibido<input aria-label="Efectivo recibido" inputMode="decimal" value={row.received} onChange={e => update(index, 'received', e.target.value)} className="pos-input" placeholder={row.amount || '0.00'} /></label>
           : <label className="pos-label">Referencia verificada<input aria-label={`Referencia pago ${index + 1}`} value={row.reference} onChange={e => update(index, 'reference', e.target.value)} className="pos-input" placeholder="N.º de operación" maxLength={120} /></label>}
       </div>
-      <button type="button" onClick={() => { const others = rows.reduce((sum, item, i) => i === index ? sum : sum + safe(item.amount), 0n); update(index, 'amount', amount(total > others ? total - others : 0n)) }} className="mt-2 text-xs font-semibold text-blue-600 dark:text-blue-400">Completar saldo restante</button>
-      {row.method === 'cashOnDelivery' && <div className="mt-3 flex flex-wrap gap-2" aria-label={`Atajos de efectivo ${index + 1}`}><button type="button" className="pos-secondary text-xs" onClick={() => { const others = rows.reduce((sum, item, i) => i === index ? sum : sum + safe(item.amount), 0n); const remaining = amount(total > others ? total - others : 0n); setRows(current => current.map((item, i) => i === index ? { ...item, amount: remaining, received: remaining, verified: false } : item)) }}>Importe exacto</button>{['20','50','100','200'].map(value => <button key={value} type="button" className="pos-secondary text-xs" aria-label={`Recibido S/ ${value} pago ${index + 1}`} onClick={() => update(index, 'received', value + '.00')}>S/ {value}</button>)}</div>}
+      <button type="button" onClick={() => { const others = rows.reduce((sum, item, i) => i === index ? sum : sum + safe(item.amount), 0n); const remaining = amount(total > others ? total - others : 0n); setRows(current => current.map((item, i) => i === index ? { ...item, amount: remaining, ...(item.method === 'cashOnDelivery' ? { received: remaining } : {}), verified: false } : item)) }} className="mt-2 text-xs font-semibold text-blue-600 dark:text-blue-400">Completar saldo restante</button>
+      {row.method === 'cashOnDelivery' && <div className="mt-3 flex flex-wrap gap-2" aria-label={`Atajos de efectivo ${index + 1}`}><button type="button" className="pos-primary text-xs" title="Completa el importe y el efectivo recibido con el total exacto" onClick={() => { const others = rows.reduce((sum, item, i) => i === index ? sum : sum + safe(item.amount), 0n); const remaining = amount(total > others ? total - others : 0n); setRows(current => current.map((item, i) => i === index ? { ...item, amount: remaining, received: remaining, verified: false } : item)) }}>Importe exacto</button>{['20','50','100','200'].map(value => <button key={value} type="button" className="pos-secondary text-xs" aria-label={`Recibido S/ ${value} pago ${index + 1}`} onClick={() => update(index, 'received', value + '.00')}>S/ {value}</button>)}</div>}
       <label className="mt-3 flex items-start gap-2 text-xs"><input type="checkbox" checked={row.verified} onChange={e => update(index, 'verified', e.target.checked)} className="mt-0.5" />{row.method === 'cashOnDelivery' ? 'Conté y recibí este efectivo.' : 'Verifiqué el abono en la cuenta o aplicación del negocio.'}</label>
       {row.method === 'cashOnDelivery' && <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Vuelto: {sol(amount(safe(row.received || row.amount) > safe(row.amount) ? safe(row.received || row.amount) - safe(row.amount) : 0n))}</p>}
     </div>)}
@@ -105,6 +105,19 @@ function PosWorkspace({ user, token }) {
   const total = pendingSale ? safe(pendingSale.total) : webOrder ? safe(webOrder.total) : subtotal >= safe(discount) ? subtotal - safe(discount) : 0n
   const paid = payments.reduce((sum, row) => sum + safe(row.amount), 0n)
   const ready = (testMode || Boolean(cash)) && connected && (cart.length > 0 || webOrder) && paid === total && payments.length > 0 && payments.every(row => row.verified) && !frozen && !scanning && !reviewRecovery
+  const pendingAmount = total - paid
+  const saleHint = testMode
+    ? (ready ? 'Modo prueba listo: se generará un comprobante de prueba.' : 'Modo prueba: completa productos, pago y verificación.')
+    : !cash ? 'Abre tu caja para cobrar.'
+    : !connected ? 'Sin conexión: los cobros están bloqueados.'
+    : !(pendingSale || webOrder || cart.length) ? 'Agrega un producto para empezar.'
+    : !payments.length ? 'Agrega un método de pago.'
+    : pendingAmount > 0n ? `Falta asignar ${sol(amount(pendingAmount))} al pago.`
+    : pendingAmount < 0n ? `El pago excede el total en ${sol(amount(-pendingAmount))}.`
+    : !payments.every(row => row.verified) ? 'Marca la verificación de cada pago para continuar.'
+    : scanning > 0 ? 'Espera a que termine la búsqueda del producto.'
+    : frozen ? 'Resuelve el aviso pendiente antes de cobrar.'
+    : 'Todo listo para confirmar la venta.'
   let expectedRefund = 0n
   if (selectedSale) for (const line of selectedSale.items) {
     const quantity = Number(refund.lines[line.id]?.quantity || 0), returned = line.returns.reduce((sum, row) => sum + row.quantity, 0)
@@ -113,6 +126,10 @@ function PosWorkspace({ user, token }) {
   const notify = (text, kind = 'info') => setMessage({ text, kind })
   useEffect(() => { setMessage(null) }, [section])
   useEffect(() => { if (section !== 'venta' && testMode) { reset(); setTestMode(false) } }, [section, testMode])
+  useEffect(() => {
+    if (section !== 'venta' || pendingSale || webOrder) return
+    if (window.matchMedia('(min-width: 1024px)').matches) window.requestAnimationFrame(() => scanner.current?.focus())
+  }, [section, pendingSale, webOrder])
   const refresh = useCallback(async () => {
     const [nextConfig, nextCash, nextSales, nextFiscal, nextOperators] = await Promise.all([api.pos.config(token), api.pos.cash(token), api.pos.sales(token), api.pos.fiscal(token), api.inventory.listOperators(token)])
     setConfig(nextConfig); setSessions(nextCash); setSales(nextSales); setFiscal(nextFiscal)
@@ -366,7 +383,7 @@ function PosWorkspace({ user, token }) {
           {cart.length > 0 && !attempt && !recoverable && <p className="text-xs text-slate-500 dark:text-slate-400">Carrito guardado automáticamente para esta cuenta en este navegador. Los pagos deben verificarse al recuperar.</p>}
           {reviewRecovery && <label className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"><input type="checkbox" className="mt-1" onChange={e => { if (e.target.checked) setReviewRecovery(false) }} />Revisé los precios y existencias recuperados.</label>}
           <div className="flex items-end justify-between gap-3"><div><p className="pos-eyebrow">PUNTO DE VENTA</p><h1 className="text-2xl font-bold">{pendingSale ? 'Cobrar venta pendiente' : webOrder ? 'Cobrar pedido web' : 'Nueva venta'}</h1></div><button disabled={frozen} onClick={() => { if ((cart.length || webOrder || pendingSale) && !window.confirm('Descartar la venta sin guardar e iniciar una nueva?')) return; reset(); scanner.current?.focus() }} className="pos-secondary"><Plus size={16} /> Nueva venta</button></div>
-          {!cash && !testMode && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Abre tu turno en <Link to="/pos/caja" className="font-bold underline">Caja</Link> antes de cobrar o guardar una venta.</div>}
+          {!cash && !testMode && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"><div className="flex flex-wrap items-end gap-3"><div className="min-w-[220px] flex-1"><p className="font-semibold">Abre tu caja para empezar a vender</p><p className="mt-1 text-xs">El saldo inicial es el efectivo físico con el que empiezas el turno. También puedes hacerlo desde <Link to="/pos/caja" className="font-semibold underline">Caja</Link>.</p></div><label className="pos-label">Saldo inicial S/<input aria-label="Saldo inicial para vender" className="pos-input mt-1" inputMode="decimal" value={opening} onChange={e => setOpening(e.target.value)} /></label><button type="button" className="pos-primary" disabled={busy || !opening} onClick={() => run('/cash', { requestId: crypto.randomUUID(), openingAmount: opening })}>Abrir turno</button></div></div>}
           {lastSale && <Panel title={lastSale.test ? 'Venta de prueba (no guardada)' : statusLabel[lastSale.status]} subtitle={lastSale.test ? `Simulación ${lastSale.id}` : `Registro ${lastSale.id}`}><div className="flex flex-wrap items-center gap-3"><span className="text-2xl font-bold">{sol(lastSale.total)}</span>{lastSale.confirmedAt ? <button className="pos-primary" onClick={() => ticket(lastSale)}><Printer size={16} /> {lastSale.test ? 'Imprimir comprobante de prueba' : 'Imprimir ticket interno'}</button> : <button className="pos-primary" onClick={() => openPending(lastSale)}>Abrir para cobrar</button>}<Link to="/pos/ventas" className="pos-secondary">Ver historial</Link></div></Panel>}
 
           <fieldset disabled={frozen} className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_350px]">
@@ -386,6 +403,7 @@ function PosWorkspace({ user, token }) {
               <div className="pos-payment-scroll"><PaymentEditor rows={payments} setRows={setPayments} config={config} total={total} />
               <p className="my-4 flex justify-between border-t border-slate-200 pt-3 text-sm dark:border-slate-700"><span>Asignado a pagos</span><strong>{sol(amount(paid))}</strong></p>
               </div><div className="pos-checkout-actions"><button type="button" onClick={() => sell('CONFIRM')} disabled={!ready} className="pos-primary w-full py-3.5"><CheckCircle2 size={18} /> Confirmar venta y cobro</button>
+              <p role="status" className={`mt-2 text-center text-xs font-medium ${ready ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400'}`}>{saleHint}</p>
               {!pendingSale && !testMode && <button type="button" disabled={!cash || !connected || frozen || scanning > 0 || (!cart.length && !webOrder)} onClick={() => sell('PENDING')} className="pos-secondary mt-2 w-full">Guardar pago pendiente</button>}
               <p className="mt-3 text-center text-[11px] leading-5 text-slate-400">{testMode ? 'Modo prueba: no se descuenta stock ni se guarda la venta.' : 'Comprobante interno · sin emisión fiscal SUNAT.'}<br />El servidor verifica precios y stock al confirmar.</p>
               </div>
