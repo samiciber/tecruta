@@ -91,6 +91,7 @@ try {
   assert.equal(await rt.db.posSale.count(), 0)
   await page.getByRole('textbox', { name: 'Buscar productos', exact: true }).fill('Cargador')
   await page.getByRole('button').filter({ hasText: second.name }).click()
+  assert.equal(await page.getByRole('textbox', { name: 'Buscar productos', exact: true }).inputValue(), '')
   await page.getByRole('spinbutton', { name: 'Cantidad ' + second.name }).fill('2')
   assert.equal(await page.getByTestId('pos-total').textContent(), 'S/ 139.60')
   await page.getByRole('button', { name: 'Retirar ' + second.name, exact: true }).click()

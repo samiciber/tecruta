@@ -57,7 +57,7 @@ function PosWorkspace({ user, token }) {
   const isAdmin = user.role === 'ADMIN'
   const navigate = useNavigate(), location = useLocation()
   const section = location.pathname.split('/')[2] || 'venta'
-  const scanner = useRef(null), scanQueue = useRef(Promise.resolve()), busyRef = useRef(false)
+  const scanner = useRef(null), searchRef = useRef(null), scanQueue = useRef(Promise.resolve()), busyRef = useRef(false)
   const autoLoadedOrder = useRef('')
   const [config, setConfig] = useState({ methods: [], allowMixed: true })
   const [company, setCompany] = useState({
@@ -162,7 +162,7 @@ function PosWorkspace({ user, token }) {
     const timer = setTimeout(() => api.pos.search(query.trim(), token, { signal: controller.signal }).then(rows => { if (active) setFound(rows) }).catch(error => { if (active && error.name !== 'AbortError') notify(error.message, 'error') }), 300)
     return () => { active = false; clearTimeout(timer); controller.abort() }
   }, [query, token])
-  const addProduct = product => {
+  const addProduct = (product, fromSearch = false) => {
     if (webOrder || pendingSale) return notify('Este registro conserva sus líneas originales. Inicia una venta nueva para cambiar productos.', 'error')
     setLastIdentified(product)
     setCart(current => {
@@ -170,6 +170,10 @@ function PosWorkspace({ user, token }) {
       if ((line?.quantity ?? 0) >= product.stock) { notify('No hay más unidades disponibles.', 'error'); return current }
       return line ? current.map(row => row.id === product.id ? { ...row, quantity: row.quantity + 1, stock: product.stock, price: String(product.price) } : row) : [...current, { ...product, price: String(product.price), quantity: 1 }]
     })
+    // Limpia la búsqueda al elegir un producto para poder buscar el siguiente.
+    setQuery('')
+    setFound([])
+    window.requestAnimationFrame(() => (fromSearch ? searchRef.current : scanner.current)?.focus())
   }
   const scan = () => {
     if (!code.trim() || frozen) return
@@ -370,8 +374,8 @@ function PosWorkspace({ user, token }) {
               <Panel title="Productos" subtitle="Escanea para agregar. Repite el código para sumar una unidad.">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-slate-500 dark:text-slate-400">{lastIdentified ? 'Último producto identificado: ' + lastIdentified.name : 'Listo para identificar productos'}</span><button type="button" className="text-sm font-semibold text-blue-600 dark:text-blue-300" disabled={Boolean(webOrder || pendingSale)} onClick={()=>scanner.current?.focus()}>Volver al lector</button></div>
                 <form onSubmit={e => { e.preventDefault(); scan() }} className="mb-3 flex gap-2"><div className="relative min-w-0 flex-1"><Barcode size={21} className="absolute left-3 top-3 text-blue-600" /><input ref={scanner} aria-label="Escanear código" className="pos-input pl-11 font-mono" value={code} onChange={e => setCode(e.target.value)} autoComplete="off" autoCapitalize="off" placeholder="SKU o código de barras + Enter" disabled={Boolean(webOrder || pendingSale)} /></div><button type="submit" className="pos-primary" disabled={Boolean(webOrder || pendingSale)}>Agregar</button></form>
-                <div className="relative"><Search size={17} className="absolute left-3 top-3 text-slate-400" /><input aria-label="Buscar productos" className="pos-input pl-10" placeholder="Buscar nombre, SKU o código (mín. 2 caracteres)" value={query} onChange={e => setQuery(e.target.value)} disabled={Boolean(webOrder || pendingSale)} /></div>
-                {found.length > 0 && !webOrder && !pendingSale && <div className="mt-2 max-h-48 overflow-auto rounded-lg border border-slate-200 dark:border-slate-700">{found.map(product => <button key={product.id} type="button" onClick={() => addProduct(product)} className="flex w-full items-center justify-between gap-2 border-b border-slate-100 p-3 text-left text-sm last:border-0 hover:bg-blue-50 dark:border-slate-800 dark:hover:bg-slate-800"><span><strong>{product.name}</strong><small className="block text-slate-500">{product.sku} · stock {product.stock}</small></span><span className="whitespace-nowrap font-semibold">{sol(product.price)}</span></button>)}</div>}
+                <div className="relative"><Search size={17} className="absolute left-3 top-3 text-slate-400" /><input ref={searchRef} aria-label="Buscar productos" className="pos-input pl-10" placeholder="Buscar nombre, SKU o código (mín. 2 caracteres)" value={query} onChange={e => setQuery(e.target.value)} disabled={Boolean(webOrder || pendingSale)} /></div>
+                {found.length > 0 && !webOrder && !pendingSale && <div className="mt-2 max-h-48 overflow-auto rounded-lg border border-slate-200 dark:border-slate-700">{found.map(product => <button key={product.id} type="button" onClick={() => addProduct(product, true)} className="flex w-full items-center justify-between gap-2 border-b border-slate-100 p-3 text-left text-sm last:border-0 hover:bg-blue-50 dark:border-slate-800 dark:hover:bg-slate-800"><span><strong>{product.name}</strong><small className="block text-slate-500">{product.sku} · stock {product.stock}</small></span><span className="whitespace-nowrap font-semibold">{sol(product.price)}</span></button>)}</div>}
                 <div className="mt-5 overflow-x-auto"><table className="pos-table"><thead><tr><th>Producto</th><th>Precio</th><th>Cantidad</th><th>Importe</th><th /></tr></thead><tbody>{(webOrder ? webOrder.items.map(line => ({ ...line, id: line.productId, price: String(line.unitPrice), stock: null })) : cart).map(line => <tr key={line.id} className={lastIdentified?.id === line.id ? 'bg-blue-50 dark:bg-blue-950/40' : ''}><td><strong>{line.name}</strong><small className="block font-mono text-xs text-slate-500 dark:text-slate-400">{line.sku}</small><small className="text-slate-500 dark:text-slate-400">{line.stock === null ? webOrder || pendingSale?.orderId ? 'Reservado en pedido web' : 'Se revalidará al cobrar' : `${line.stock} disponibles`}</small></td><td>{sol(line.price)}</td><td><input aria-label={`Cantidad ${line.name}`} type="number" min={1} max={1000000} className="pos-input w-20" disabled={Boolean(webOrder || pendingSale)} value={line.quantity} onChange={e => setCart(current => current.map(row => row.id === line.id ? { ...row, quantity: Math.max(1, Math.min(1000000, Number(e.target.value) || 1)) } : row))} /></td><td className="font-semibold">{sol(amount(safe(line.price) * BigInt(line.quantity)))}</td><td><button type="button" aria-label={`Retirar ${line.name}`} disabled={Boolean(webOrder || pendingSale)} className="pos-icon text-red-500" onClick={() => setCart(current => current.filter(row => row.id !== line.id))}><Trash2 size={16} /></button></td></tr>)}</tbody></table>{!cart.length && !webOrder && <div className="flex flex-col items-center gap-2 py-12 text-center text-slate-400"><Package size={38} strokeWidth={1.2} /><p className="font-semibold">Tu venta empieza con un producto</p><p className="text-xs">Usa el lector o la búsqueda manual.</p></div>}</div>
                 {!!cart.length && !pendingSale && !webOrder && <button type="button" className="pos-secondary mt-3" onClick={async () => { try { const fresh = await Promise.all(cart.map(line => api.inventory.lookup(line.sku, token))); setCart(current => current.map(line => { const product = fresh.find(row => row.id === line.id); return { ...line, price: String(product.price), stock: product.stock } })); notify('Precios y existencias actualizados. Revisa el total y los pagos.') } catch (error) { notify(error.message, 'error') } }}><RefreshCw size={14} /> Actualizar precios y stock</button>}
               </Panel>
