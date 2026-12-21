@@ -129,7 +129,6 @@ export default function AdminShipments() {
   const [companyBusy, setCompanyBusy] = useState(false)
   const [deliveringId, setDeliveringId] = useState(null)
   const [revealed, setRevealed] = useState(() => new Set())
-  const [lastCreated, setLastCreated] = useState(null)
 
   const selectedCompany = companies.find((company) => company.id === form.companyId)
   const isShalom = isShalomCompany(selectedCompany?.name)
@@ -142,6 +141,10 @@ export default function AdminShipments() {
     const selected = SHALOM_AGENCIES.find((agency) => String(agency.id) === String(selectedAgencyId))
     return selected && !filtered.some((agency) => agency.id === selected.id) ? [selected, ...filtered] : filtered
   }, [agencyQuery, selectedAgencyId])
+  const latestKey = useMemo(() => {
+    const rows = [...pending, ...delivered]
+    return rows.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0] || null
+  }, [pending, delivered])
 
   const load = useCallback(async ({ silent = false } = {}) => {
     try {
@@ -151,8 +154,6 @@ export default function AdminShipments() {
       ])
       setPending(shipments.pending || [])
       setDelivered(shipments.delivered || [])
-      const currentShipments = [...(shipments.pending || []), ...(shipments.delivered || [])]
-      setLastCreated((current) => current && !currentShipments.some((row) => row.id === current.id) ? null : current)
       setCompanies(nextCompanies)
       setForm((current) => {
         const stillExists = nextCompanies.some((company) => company.id === current.companyId)
@@ -237,7 +238,6 @@ export default function AdminShipments() {
     try {
       const created = await api.admin.createShipment(form, token)
       setPending((current) => [created, ...current])
-      setLastCreated(created)
       setRevealed((current) => new Set(current).add(created.id))
       setForm((current) => ({ ...current, recipientName: '', destination: '', agencyAddress: '' }))
       setSelectedAgencyId('')
@@ -313,19 +313,6 @@ export default function AdminShipments() {
                 {companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}
               </select>
             </Field>
-
-            {lastCreated && (
-              <div role="status" aria-live="polite" className="rounded-xl2 border border-emerald-300 bg-emerald-50 p-3 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-100">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold uppercase tracking-wide">Envío registrado · {lastCreated.companyName}</p>
-                    <p className="truncate text-sm font-medium">{lastCreated.recipientName}</p>
-                  </div>
-                  <ShipmentCode shipment={lastCreated} revealed onCopy={() => copyCode(lastCreated)} />
-                </div>
-                <p className="mt-2 text-xs opacity-80">Clave de 4 dígitos generada automáticamente. No se puede cambiar.</p>
-              </div>
-            )}
 
             {isShalom && (
               <div className="rounded-xl2 border border-paper-line bg-paper p-3 dark:border-night-line dark:bg-night">
@@ -406,7 +393,22 @@ export default function AdminShipments() {
           </form>
         </section>
 
-        <section className="card-surface p-5">
+        <div className="space-y-5">
+          <section role="status" aria-live="polite" className="rounded-xl2 border border-dashed border-emerald-300 bg-emerald-50 p-5 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100">
+            <p className="text-sm font-semibold text-emerald-900/70 dark:text-emerald-200/70">Última clave</p>
+            {latestKey ? (
+              <>
+                <p className="my-3 font-mono text-4xl font-bold tracking-[0.3em] text-ink dark:text-paper">{latestKey.code}</p>
+                <button type="button" onClick={() => copyCode(latestKey)} className="btn-secondary inline-flex items-center gap-2">
+                  <Copy size={15} /> Copiar al portapapeles
+                </button>
+              </>
+            ) : (
+              <p className="mt-3 text-sm text-emerald-900/70 dark:text-emerald-200/70">Registra un envío para mostrar aquí su clave de 4 dígitos.</p>
+            )}
+          </section>
+
+          <section className="card-surface p-5">
           <div className="mb-4 flex items-center gap-2">
             <Truck className="h-5 w-5 text-route" />
             <h2 className="font-display text-lg font-bold text-ink dark:text-paper">Empresas de cargo</h2>
@@ -444,7 +446,8 @@ export default function AdminShipments() {
               ))}
             </ul>
           )}
-        </section>
+          </section>
+        </div>
       </div>
 
       <section className="card-surface overflow-hidden">
