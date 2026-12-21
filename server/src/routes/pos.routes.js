@@ -6,7 +6,7 @@ import { asyncHandler } from '../middleware/errorHandler.js'
 import { validate } from '../middleware/validate.js'
 import { cashEntrySchema, closeCashSchema, confirmSaleSchema, openCashSchema, posSearchSchema, refundSchema, reportSchema, saleSchema, cancelSaleSchema } from '../lib/posSchemas.js'
 import { cancelPendingSale, cashBalance, closeCash, reconcileSuspendedCash, confirmSale, createSale, manualCash, openCash, paymentConfiguration, refundSale, saleInclude } from '../lib/posService.js'
-import { posReport, reportCsv } from '../lib/posReports.js'
+import { posReport, reportCsv, reportXlsx } from '../lib/posReports.js'
 import { fiscalGateway } from '../lib/fiscalGateway.js'
 import { serializeCompany } from '../lib/shipmentsService.js'
 import { amount } from '../../../src/utils/posMoney.js'
@@ -76,6 +76,14 @@ export function createPosRouter({ db = prisma } = {}) {
     const report = await posReport(db, req.user, parsed.data)
     if (!csv) return res.json(report)
     res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="pos-${parsed.data.type}.csv"`).send(reportCsv(report))
+  }))
+  router.get('/reports/export.xlsx', asyncHandler(async (req, res) => {
+    const parsed = reportSchema.safeParse(req.query)
+    if (!parsed.success) return res.status(400).json({ error: 'Filtros de reporte inválidos.' })
+    const report = await posReport(db, req.user, parsed.data)
+    res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .set('Content-Disposition', `attachment; filename="tecruta-${parsed.data.type}.xlsx"`)
+      .send(reportXlsx(report))
   }))
   router.get('/fiscal', asyncHandler(async (_req, res) => res.json(fiscalGateway.status())))
   router.post('/sales/:id/fiscal', requireRole('ADMIN'), asyncHandler(async (_req, res) => res.json(await fiscalGateway.issue({}))))

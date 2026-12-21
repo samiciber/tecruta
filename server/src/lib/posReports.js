@@ -1,5 +1,20 @@
 import { cents, amount } from '../../../src/utils/posMoney.js'
 import { InventoryError } from './inventoryService.js'
+import { buildXlsx } from './xlsx.js'
+
+const REPORT_LABELS = {
+  id: 'Referencia', saleId: 'Venta', userId: 'Responsable', orderId: 'Pedido web', fecha: 'Fecha (Lima)',
+  status: 'Estado', customer: 'Cliente', subtotal: 'Subtotal', discount: 'Descuento', total: 'Total',
+  refunded: 'Devuelto', net: 'Neto', approvedById: 'Aprobó descuento', historicalCost: 'Costo histórico',
+  profit: 'Utilidad', method: 'Método', amount: 'Importe', received: 'Recibido', change: 'Vuelto',
+  reference: 'Referencia de pago', productId: 'Producto', sku: 'SKU', name: 'Nombre', quantity: 'Unidades',
+  returned: 'Devueltas', gross: 'Venta neta de descuento', reason: 'Motivo', kind: 'Operación', stock: 'Stock',
+  openedAt: 'Apertura (Lima)', closedAt: 'Cierre (Lima)', opening: 'Inicial', expected: 'Esperado',
+  counted: 'Contado', difference: 'Diferencia', note: 'Observación',
+  envioAgencia: 'Envío agencia', departamento: 'Departamento', provincia: 'Provincia', distrito: 'Distrito',
+}
+const REPORT_SHEETS = { sales: 'Ventas', payments: 'Pagos', products: 'Productos', refunds: 'Devoluciones', cash: 'Cajas', 'low-stock': 'Stock bajo' }
+const NUMERIC_COLUMNS = new Set(['subtotal', 'discount', 'total', 'refunded', 'net', 'amount', 'received', 'change', 'gross', 'opening', 'expected', 'counted', 'difference', 'quantity', 'returned', 'stock', 'historicalCost', 'profit'])
 
 export function limaDay(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
@@ -56,10 +71,14 @@ export async function posReport(db, user, filters) {
       rows = (await db.product.findMany({ where: { stock: { lte: 5 }, ...(filters.productId ? { id: filters.productId } : {}) }, select: { id: true, sku: true, name: true, stock: true }, orderBy: { stock: 'asc' }, take: 10001 }))
       break
     default:
-      rows = (await db.posSale.findMany({ where: saleWhere, orderBy: { confirmedAt: 'desc' }, include: { refunds: true }, take: 10001 }))
+      rows = (await db.posSale.findMany({ where: saleWhere, orderBy: { confirmedAt: 'desc' }, include: { refunds: true, shipment: { select: { companyName: true, department: true, province: true, district: true, destination: true } } }, take: 10001 }))
         .map(row => {
           const refunded = row.refunds.reduce((sum, refund) => sum + value(refund.amount), 0n)
-          return { id: row.id, userId: row.userId, orderId: row.orderId, fecha: row.confirmedAt, status: row.status, customer: row.customerName || 'Consumidor final', subtotal: String(row.subtotal), discount: String(row.discount), total: String(row.total), refunded: amount(refunded), net: amount(value(row.total) - refunded), approvedById: row.approvedById, historicalCost: null, profit: null }
+          const destination = row.shipment?.destination?.split(' — ')[0]?.split(' / ') || []
+          const department = row.shipment?.department || (destination.length >= 3 ? destination[0] : null)
+          const province = row.shipment?.province || (destination.length >= 3 ? destination[1] : null)
+          const district = row.shipment?.district || (destination.length >= 3 ? destination[2] : null)
+          return { id: row.id, userId: row.userId, orderId: row.orderId, fecha: row.confirmedAt, status: row.status, customer: row.customerName || 'Consumidor final', subtotal: String(row.subtotal), discount: String(row.discount), total: String(row.total), refunded: amount(refunded), net: amount(value(row.total) - refunded), approvedById: row.approvedById, historicalCost: null, profit: null, envioAgencia: row.shipment?.companyName || null, departamento: department, provincia: province, distrito: district }
         })
   }
   if (rows.length > 10000) throw new InventoryError(422, 'Reduce los filtros: el reporte supera 10 000 registros.')
@@ -76,4 +95,15 @@ export function reportCsv(report) {
     return `"${(/^[=+\-@\t\r\n]/.test(text) ? "'" + text : text).replaceAll('"', '""')}"`
   }
   return '\uFEFF' + [headers.map(quote).join(','), ...report.rows.map(row => headers.map(key => quote(row[key])).join(','))].join('\r\n')
+}
+
+export function reportXlsx(report) {
+  const keys = report.rows.length ? Object.keys(report.rows[0]) : ['sin_resultados']
+  const columns = keys.map(key => ({ key, label: key === 'sin_resultados' ? 'Sin resultados' : REPORT_LABELS[key] || key }))
+  return buildXlsx({
+    sheetName: REPORT_SHEETS[report.type] || 'Reporte',
+    columns,
+    rows: report.rows,
+    numericKeys: NUMERIC_COLUMNS,
+  })
 }

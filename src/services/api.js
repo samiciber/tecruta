@@ -70,6 +70,11 @@ export const api = {
       if (!response.ok) throw new Error((await response.json()).error || 'No se pudo exportar.')
       return response.blob()
     },
+    exportExcel: async (filters, token) => {
+      const response = await fetch(`${API_URL}/api/pos/reports/export.xlsx?${new URLSearchParams(Object.entries(filters).filter(([, value]) => value))}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
+      if (!response.ok) throw new Error((await response.json()).error || 'No se pudo exportar a Excel.')
+      return response.blob()
+    },
   },
   getFooter: () => request('/api/footer'),
   getLegal: (type, options = {}) => request(`/api/legal/${encodeURIComponent(type)}`, options),

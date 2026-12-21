@@ -702,6 +702,7 @@ model PosSale {
   items PosSaleItem[]
   payments PosPayment[]
   refunds PosRefund[]
+  shipment Shipment?
 
   @@index([confirmedAt, userId])
   @@index([userId, createdAt])
@@ -894,11 +895,16 @@ model CourierCompany {
 
 model Shipment {
   id            String          @id @default(cuid())
+  saleId        String?         @unique
+  sale          PosSale?        @relation(fields: [saleId], references: [id], onDelete: SetNull)
   companyId     String?
   company       CourierCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
   companyName   String
   recipientName String
   destination   String
+  department    String?
+  province      String?
+  district      String?
   agencyAddress String?
   code          String          @unique
   status        ShipmentStatus  @default(PENDING)

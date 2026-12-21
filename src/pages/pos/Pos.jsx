@@ -10,6 +10,7 @@ import WorkspaceShell from '../../components/admin/WorkspaceShell.jsx'
 import './pos.css'
 import WebOrdersQueue from './WebOrdersQueue.jsx'
 import CameraScanner from './CameraScanner.jsx'
+import UbigeoSelector from '../../components/checkout/UbigeoSelector.jsx'
 import { clearAttempt, clearDraft, draftExpired, readAttempt, readDraft, saveAttempt, saveDraft, withOperationLock } from '../../utils/posRecovery.js'
 import { useWorkspacePreference, useWorkspaceScroll } from '../../hooks/useWorkspaceMemory.js'
 import { STORE_ORIGIN } from '../../app/urls.js'
@@ -19,7 +20,8 @@ const safe = value => { try { return cents(String(value || '0')) } catch { retur
 const sol = value => `S/ ${Number(value || 0).toFixed(2)}`
 const date = value => value ? new Date(value).toLocaleString('es-PE', { timeZone: 'America/Lima' }) : '—'
 const statusLabel = { PENDING: 'Pago pendiente', CONFIRMED: 'Confirmada', CANCELLED: 'Pendiente cancelada', RETURNED: 'Devuelta', VOIDED: 'Anulada' }
-const reportLabels = { id: 'Referencia', saleId: 'Venta', userId: 'Responsable', orderId: 'Pedido web', fecha: 'Fecha (Lima)', status: 'Estado', customer: 'Cliente', subtotal: 'Subtotal', discount: 'Descuento', total: 'Total', refunded: 'Devuelto', net: 'Neto', approvedById: 'Aprobó descuento', historicalCost: 'Costo histórico', profit: 'Utilidad', method: 'Método', amount: 'Importe', received: 'Recibido', change: 'Vuelto', reference: 'Referencia de pago', productId: 'Producto', sku: 'SKU', name: 'Nombre', quantity: 'Unidades', returned: 'Devueltas', gross: 'Venta neta de descuento', reason: 'Motivo', kind: 'Operación', stock: 'Stock' }
+const reportLabels = { id: 'Referencia', saleId: 'Venta', userId: 'Responsable', orderId: 'Pedido web', fecha: 'Fecha (Lima)', status: 'Estado', customer: 'Cliente', subtotal: 'Subtotal', discount: 'Descuento', total: 'Total', refunded: 'Devuelto', net: 'Neto', approvedById: 'Aprobó descuento', historicalCost: 'Costo histórico', profit: 'Utilidad', method: 'Método', amount: 'Importe', received: 'Recibido', change: 'Vuelto', reference: 'Referencia de pago', productId: 'Producto', sku: 'SKU', name: 'Nombre', quantity: 'Unidades', returned: 'Devueltas', gross: 'Venta neta de descuento', reason: 'Motivo', kind: 'Operación', stock: 'Stock', envioAgencia: 'Envío agencia', departamento: 'Departamento', provincia: 'Provincia', distrito: 'Distrito' }
+const reportFileNames = { sales: 'ventas', payments: 'pagos', products: 'productos', refunds: 'devoluciones', 'low-stock': 'stock-bajo' }
 const monetaryColumns = new Set(['subtotal', 'discount', 'total', 'refunded', 'net', 'amount', 'received', 'change', 'gross'])
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 const newPayment = (method = 'cashOnDelivery') => ({ method, amount: '', received: '', reference: '', verified: false })
@@ -73,7 +75,7 @@ function PosWorkspace({ user, token }) {
   const [operators, setOperators] = useState([])
   const [sales, setSales] = useState([])
   const [companies, setCompanies] = useState([])
-  const [shipping, setShipping] = useState({ enabled: false, companyId: '', recipientName: '', destination: '', agencyAddress: '' })
+  const [shipping, setShipping] = useState({ enabled: false, companyId: '', recipientName: '', department: '', province: '', district: '', agencyAddress: '' })
   const [cart, setCart] = useState([]), [query, setQuery] = useState(''), [found, setFound] = useState([]), [code, setCode] = useState('')
   const [payments, setPayments] = useState([newPayment()])
   const [customer, setCustomer] = useState({ name: '', document: '' }), [discount, setDiscount] = useState('0.00'), [discountReason, setDiscountReason] = useState('')
@@ -100,7 +102,7 @@ function PosWorkspace({ user, token }) {
   useEffect(() => { const selected = new URLSearchParams(location.search).get('venta'); if (selected) setSelectedSale(sales.find(row => row.id === selected) || null) }, [location.search, sales])
   const frozen = busy || Boolean(attempt) || loadingWeb || recovering || Boolean(recoverable) || Boolean(recoveryProblem)
   const suggestedRecipient = (customer.name.trim() || pendingSale?.customerName || (webOrder ? `${webOrder.customerNombre || ''} ${webOrder.customerApellido || ''}`.trim() : '')).trim()
-  const shippingReady = !shipping.enabled || Boolean(shipping.companyId && shipping.recipientName.trim() && shipping.destination.trim())
+  const shippingReady = !shipping.enabled || Boolean(shipping.companyId && shipping.recipientName.trim() && shipping.department && shipping.province && shipping.district)
   const subtotal = cart.reduce((sum, line) => sum + safe(line.price) * BigInt(Number.isInteger(line.quantity) ? line.quantity : 0), 0n)
   const total = pendingSale ? safe(pendingSale.total) : webOrder ? safe(webOrder.total) : subtotal >= safe(discount) ? subtotal - safe(discount) : 0n
   const paid = payments.reduce((sum, row) => sum + safe(row.amount), 0n)
@@ -224,7 +226,7 @@ function PosWorkspace({ user, token }) {
     try { clearDraft(user.id, draftId.current) } catch { setRecoveryProblem('No se pudo limpiar el carrito local. Revisa su recuperación antes de iniciar otra venta.') }
     draftId.current = crypto.randomUUID(); setRecoverable(null); setReviewRecovery(false)
     setCart([]); setLastIdentified(null); setCustomerOpen(false); setWebId(''); setWebOrder(null); setPendingSale(null); setDiscount('0.00'); setDiscountReason(''); setCustomer({ name: '', document: '' }); setPayments([newPayment(config.methods.some(method => method.key === 'cashOnDelivery') ? 'cashOnDelivery' : config.methods[0]?.key)]); setLastSale(null)
-    setShipping(current => ({ enabled: false, companyId: current.companyId, recipientName: '', destination: '', agencyAddress: '' }))
+    setShipping(current => ({ enabled: false, companyId: current.companyId, recipientName: '', department: '', province: '', district: '', agencyAddress: '' }))
   }
   const toggleShipping = enabled => setShipping(current => ({
     ...current,
@@ -353,7 +355,10 @@ function PosWorkspace({ user, token }) {
     const shipmentPayload = shipping.enabled ? {
       companyId: shipping.companyId,
       recipientName: shipping.recipientName.trim(),
-      destination: shipping.destination.trim(),
+      destination: [shipping.department, shipping.province, shipping.district].filter(Boolean).join(' / '),
+      department: shipping.department || null,
+      province: shipping.province || null,
+      district: shipping.district || null,
       agencyAddress: shipping.agencyAddress.trim() || null,
     } : undefined
     if (pendingSale) return run(`/sales/${pendingSale.id}/confirm`, { requestId: crypto.randomUUID(), payments: plan, shipment: shipmentPayload })
@@ -409,7 +414,8 @@ function PosWorkspace({ user, token }) {
     run(`/sales/${selectedSale.id}/refunds`, { requestId: crypto.randomUUID(), kind: refund.kind, method: refund.method, reference: refund.reference || null, reason: refund.reason, verified: true, expectedAmount: amount(expectedRefund), items })
   }
   const showReport = async () => { try { setReport(await api.pos.reports(filters, token)) } catch (error) { notify(error.message, 'error') } }
-  const exportReport = async () => { try { const blob = await api.pos.export(filters, token); const href = URL.createObjectURL(blob), link = document.createElement('a'); link.href = href; link.download = `tecruta-${filters.type}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(href), 1000) } catch (error) { notify(error.message, 'error') } }
+  const exportReport = async () => { try { const blob = await api.pos.export(filters, token); const href = URL.createObjectURL(blob), link = document.createElement('a'); link.href = href; link.download = `tecruta-${reportFileNames[filters.type] || filters.type}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(href), 1000) } catch (error) { notify(error.message, 'error') } }
+  const exportExcelReport = async () => { try { const blob = await api.pos.exportExcel(filters, token); const href = URL.createObjectURL(blob), link = document.createElement('a'); link.href = href; link.download = `tecruta-${reportFileNames[filters.type] || filters.type}-${today()}.xlsx`; link.click(); setTimeout(() => URL.revokeObjectURL(href), 1000) } catch (error) { notify(error.message, 'error') } }
   const leave = () => true // Draft/attempt recovery is durable and scoped to this account.
   return <WorkspaceShell beforeLeave={leave}><div className="pos-app">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -474,7 +480,7 @@ function PosWorkspace({ user, token }) {
                   <input type="checkbox" checked={shipping.enabled} disabled={testMode} onChange={e => toggleShipping(e.target.checked)} className="h-4 w-4" />
                   <Truck size={16} aria-hidden="true" /> Envío agencia
                 </label>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Genera una clave de 4 dígitos al confirmar la venta. Se completa con el nombre del cliente; solo indica empresa y destino.</p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Genera una clave de 4 dígitos al confirmar la venta. Se completa con el nombre del cliente; solo indica empresa, departamento, provincia y distrito.</p>
                 {testMode && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">No disponible en modo prueba.</p>}
                 {shipping.enabled && (
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -487,10 +493,13 @@ function PosWorkspace({ user, token }) {
                     <label className="pos-label">Nombre de quien recibe
                       <input aria-label="Nombre de quien recibe el envío" className="pos-input" maxLength={120} value={shipping.recipientName} onChange={e => setShipping(current => ({ ...current, recipientName: e.target.value }))} placeholder="Nombre de quien recibe" />
                     </label>
-                    <label className="pos-label sm:col-span-2">Destino
-                      <input aria-label="Destino del envío" className="pos-input" maxLength={180} value={shipping.destination} onChange={e => setShipping(current => ({ ...current, destination: e.target.value }))} placeholder="Departamento, provincia, distrito o agencia" />
-                    </label>
-                    <label className="pos-label sm:col-span-2">Dirección de agencia (opcional)
+                    <div className="sm:col-span-2">
+                      <UbigeoSelector
+                        value={{ departamento: shipping.department, provincia: shipping.province, distrito: shipping.district }}
+                        onChange={(ubigeo) => setShipping(current => ({ ...current, department: ubigeo.departamento, province: ubigeo.provincia, district: ubigeo.distrito }))}
+                      />
+                    </div>
+                    <label className="pos-label sm:col-span-2">Agencia o dirección de recojo (opcional)
                       <input aria-label="Dirección de agencia del envío" className="pos-input" maxLength={240} value={shipping.agencyAddress} onChange={e => setShipping(current => ({ ...current, agencyAddress: e.target.value }))} placeholder="Opcional" />
                     </label>
                     {!companies.length && <p className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-2">No hay empresas de cargo guardadas. Agrégalas en Envíos por agencia.</p>}
@@ -526,7 +535,7 @@ function PosWorkspace({ user, token }) {
         </>}
         {section === 'reportes' && <>
           <div><p className="pos-eyebrow">CONTROL Y CONCILIACIÓN</p><h1 className="text-2xl font-bold">Reportes del negocio</h1></div>
-          <Panel title="Filtros" subtitle="America/Lima. Los importes son registros del negocio, no confirmación automática del banco."><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"><label className="pos-label">Reporte<select aria-label="Reporte" className="pos-input" value={filters.type} onChange={e => setFilters(current => ({ ...current, type: e.target.value }))}>{[['sales','Ventas'],['payments','Pagos por método'],['products','Ventas por producto'],['refunds','Devoluciones'],['low-stock','Stock bajo']].map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label><label className="pos-label">Desde<input className="pos-input" type="date" value={filters.from} onChange={e => setFilters(current => ({ ...current, from: e.target.value }))} /></label><label className="pos-label">Hasta<input className="pos-input" type="date" value={filters.to} onChange={e => setFilters(current => ({ ...current, to: e.target.value }))} /></label><label className="pos-label">Método<select className="pos-input" value={filters.method} onChange={e => setFilters(current => ({ ...current, method: e.target.value }))}><option value="">Todos</option>{Object.entries(methodLabel).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>{isAdmin && <label className="pos-label">Usuario<select aria-label="Usuario del reporte" className="pos-input" value={filters.userId} onChange={e => setFilters(current => ({ ...current, userId: e.target.value }))}><option value="">Todos los usuarios</option>{operators.map(operator => <option key={operator.id} value={operator.id}>{operator.nombre} {operator.apellido}</option>)}</select></label>}<label className="pos-label">Buscar producto<input aria-label="Buscar producto del reporte" className="pos-input" value={query} onChange={e => { setQuery(e.target.value); setFilters(current => ({ ...current, productId: '' })) }} placeholder="Nombre o SKU (mín. 2 letras)" /></label><label className="pos-label">Producto<select aria-label="Producto del reporte" className="pos-input" value={filters.productId} onChange={e => setFilters(current => ({ ...current, productId: e.target.value }))}><option value="">Todos los productos</option>{found.map(product => <option key={product.id} value={product.id}>{product.name} ({product.sku})</option>)}</select></label></div><div className="mt-4 flex flex-wrap gap-2"><button className="pos-primary" onClick={showReport}>Consultar reporte</button><button className="pos-secondary" onClick={exportReport}>Exportar CSV</button><button className="pos-secondary" onClick={() => refresh().catch(error => notify(error.message, 'error'))}><RefreshCw size={15} /> Actualizar</button></div></Panel>
+          <Panel title="Filtros" subtitle="America/Lima. Los importes son registros del negocio, no confirmación automática del banco."><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"><label className="pos-label">Reporte<select aria-label="Reporte" className="pos-input" value={filters.type} onChange={e => setFilters(current => ({ ...current, type: e.target.value }))}>{[['sales','Ventas'],['payments','Pagos por método'],['products','Ventas por producto'],['refunds','Devoluciones'],['low-stock','Stock bajo']].map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label><label className="pos-label">Desde<input className="pos-input" type="date" value={filters.from} onChange={e => setFilters(current => ({ ...current, from: e.target.value }))} /></label><label className="pos-label">Hasta<input className="pos-input" type="date" value={filters.to} onChange={e => setFilters(current => ({ ...current, to: e.target.value }))} /></label><label className="pos-label">Método<select className="pos-input" value={filters.method} onChange={e => setFilters(current => ({ ...current, method: e.target.value }))}><option value="">Todos</option>{Object.entries(methodLabel).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>{isAdmin && <label className="pos-label">Usuario<select aria-label="Usuario del reporte" className="pos-input" value={filters.userId} onChange={e => setFilters(current => ({ ...current, userId: e.target.value }))}><option value="">Todos los usuarios</option>{operators.map(operator => <option key={operator.id} value={operator.id}>{operator.nombre} {operator.apellido}</option>)}</select></label>}<label className="pos-label">Buscar producto<input aria-label="Buscar producto del reporte" className="pos-input" value={query} onChange={e => { setQuery(e.target.value); setFilters(current => ({ ...current, productId: '' })) }} placeholder="Nombre o SKU (mín. 2 letras)" /></label><label className="pos-label">Producto<select aria-label="Producto del reporte" className="pos-input" value={filters.productId} onChange={e => setFilters(current => ({ ...current, productId: e.target.value }))}><option value="">Todos los productos</option>{found.map(product => <option key={product.id} value={product.id}>{product.name} ({product.sku})</option>)}</select></label></div><div className="mt-4 flex flex-wrap gap-2"><button className="pos-primary" onClick={showReport}>Consultar reporte</button><button className="pos-secondary" onClick={exportExcelReport}>Exportar Excel</button><button className="pos-secondary" onClick={exportReport}>Exportar CSV</button><button className="pos-secondary" onClick={() => refresh().catch(error => notify(error.message, 'error'))}><RefreshCw size={15} /> Actualizar</button></div></Panel>
           {report && <Panel title="Resultados" subtitle={`${report.rows.length} registros · ${report.timeZone}`}><p className="mb-3 text-sm text-slate-500 dark:text-slate-400">{report.costs}</p>{report.totals.net && <p className="mb-4 font-semibold">Ventas: {sol(report.totals.total)} · Devoluciones: {sol(report.totals.refunded)} · Neto: {sol(report.totals.net)}</p>}<div className="max-h-[520px] overflow-auto"><table className="pos-table"><thead><tr>{Object.keys(report.rows[0] || { resultado: '' }).map(key => <th key={key}>{reportLabels[key] || key}</th>)}</tr></thead><tbody>{report.rows.map((row, index) => <tr key={index}>{Object.entries(row).map(([key, value]) => <td key={key}>{value === null ? 'No disponible' : key === 'method' ? methodLabel[value] || value : key === 'status' ? statusLabel[value] || value : key === 'userId' || key === 'approvedById' ? operators.find(operator => operator.id === value)?.nombre || value : monetaryColumns.has(key) ? sol(value) : String(value)}</td>)}</tr>)}</tbody></table>{!report.rows.length && <p className="p-4 text-sm text-slate-500">Sin registros para este periodo.</p>}</div></Panel>}
           <Panel title="Comprobantes electrónicos" subtitle="El ticket interno no es boleta ni factura electrónica SUNAT."><p className="mb-3 text-sm">Estado: <strong>{fiscal?.enabled ? 'Adaptador configurado' : 'Sin proveedor configurado'}</strong>. No se envían ni aceptan documentos fiscales desde esta entrega.</p><ul className="list-disc space-y-1 pl-5 text-sm text-slate-500 dark:text-slate-400">{fiscal?.missing?.map(item => <li key={item}>{item}</li>)}</ul>{isAdmin && <label className="mt-5 flex items-center gap-2 text-sm"><input type="checkbox" checked={config.allowMixed} onChange={e => api.pos.setConfig({ allowMixed: e.target.checked }, token).then(() => refresh()).catch(error => notify(error.message, 'error'))} />Permitir pagos combinados (métodos activos en Admin → Métodos de pago).</label>}</Panel>
         </>}

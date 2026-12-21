@@ -119,7 +119,7 @@ export default function AdminShipments() {
   const [pending, setPending] = useState([])
   const [delivered, setDelivered] = useState([])
   const [companies, setCompanies] = useState([])
-  const [form, setForm] = useState({ companyId: '', recipientName: '', destination: '', agencyAddress: '' })
+  const [form, setForm] = useState({ companyId: '', recipientName: '', destination: '', department: '', province: '', district: '', agencyAddress: '' })
   const [companyName, setCompanyName] = useState('')
   const [agencyQuery, setAgencyQuery] = useState('')
   const [selectedAgencyId, setSelectedAgencyId] = useState('')
@@ -180,7 +180,7 @@ export default function AdminShipments() {
 
   const patchForm = (field, value) => setForm((current) => ({ ...current, [field]: value }))
   const changeCompany = (companyId) => {
-    setForm((current) => ({ ...current, companyId }))
+    setForm((current) => ({ ...current, companyId, department: '', province: '', district: '' }))
     setSelectedAgencyId('')
     setAgencyQuery('')
   }
@@ -191,6 +191,9 @@ export default function AdminShipments() {
     setForm((current) => ({
       ...current,
       destination: `${agency.department} / ${agency.province} / ${agency.district} — ${agency.name}`,
+      department: agency.department,
+      province: agency.province,
+      district: agency.district,
       agencyAddress: agency.address,
     }))
   }
@@ -244,7 +247,7 @@ export default function AdminShipments() {
       const created = await api.admin.createShipment(form, token)
       setPending((current) => [created, ...current])
       setRevealed((current) => new Set(current).add(created.id))
-      setForm((current) => ({ ...current, recipientName: '', destination: '', agencyAddress: '' }))
+      setForm((current) => ({ ...current, recipientName: '', destination: '', department: '', province: '', district: '', agencyAddress: '' }))
       setSelectedAgencyId('')
       setAgencyQuery('')
       toast?.showToast(`Envío registrado. Clave ${created.code} generada.`, 'success')

@@ -45,7 +45,7 @@ export default function UbigeoSelector({ value, onChange }) {
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
       <label className="flex flex-col gap-1 text-sm">
         <span className="text-ink-soft dark:text-paper/60">Departamento *</span>
-        <select value={departamento} onChange={handleDepartamento} className="input-tr" required>
+        <select aria-label="Departamento" value={departamento} onChange={handleDepartamento} className="input-tr" required>
           <option value="">Selecciona...</option>
           {departamentos.map((d) => (
             <option key={d.slug} value={d.name}>
@@ -57,7 +57,7 @@ export default function UbigeoSelector({ value, onChange }) {
 
       <label className="flex flex-col gap-1 text-sm">
         <span className="text-ink-soft dark:text-paper/60">Provincia *</span>
-        <select value={provincia} onChange={handleProvincia} className="input-tr" required disabled={!departamento || cargando}>
+        <select aria-label="Provincia" value={provincia} onChange={handleProvincia} className="input-tr" required disabled={!departamento || cargando}>
           <option value="">{cargando ? 'Cargando...' : 'Selecciona...'}</option>
           {provincias.map((p) => (
             <option key={p.nombre} value={p.nombre}>
@@ -69,7 +69,7 @@ export default function UbigeoSelector({ value, onChange }) {
 
       <label className="flex flex-col gap-1 text-sm">
         <span className="text-ink-soft dark:text-paper/60">Distrito *</span>
-        <select value={distrito} onChange={handleDistrito} className="input-tr" required disabled={!provincia}>
+        <select aria-label="Distrito" value={distrito} onChange={handleDistrito} className="input-tr" required disabled={!provincia}>
           <option value="">Selecciona...</option>
           {distritos.map((d) => (
             <option key={d} value={d}>

@@ -293,6 +293,9 @@ test('Venta con Envío agencia genera la clave y revierte todo si el envío fall
     companyId: company.id,
     recipientName: 'Cliente Envío QA',
     destination: 'Lima / Lima / Miraflores',
+    department: 'Lima',
+    province: 'Lima',
+    district: 'Miraflores',
     agencyAddress: null,
   }
   const sale = await svc.createSale(rt.db, a.user, input(p, a.session, { shipment }))
@@ -300,8 +303,26 @@ test('Venta con Envío agencia genera la clave y revierte todo si el envío fall
   assert.match(sale.shipment.code, /^\d{4}$/)
   assert.equal(sale.shipment.companyName, company.name)
   assert.equal(sale.shipment.recipientName, 'Cliente Envío QA')
+  assert.equal(sale.shipment.saleId, sale.id)
+  assert.equal(sale.shipment.department, 'Lima')
+  assert.equal(sale.shipment.province, 'Lima')
+  assert.equal(sale.shipment.district, 'Miraflores')
   assert.equal(await stock(p.id), 2)
   assert.equal(await rt.db.shipment.count({ where: { id: sale.shipment.id } }), 1)
+
+  const report = await call('/reports?type=sales', { user: rt.admin })
+  assert.equal(report.status, 200)
+  const reportRow = report.data.rows.find(row => row.id === sale.id)
+  assert.equal(reportRow.envioAgencia, company.name)
+  assert.equal(reportRow.departamento, 'Lima')
+  assert.equal(reportRow.provincia, 'Lima')
+  assert.equal(reportRow.distrito, 'Miraflores')
+  const xlsx = await call('/reports/export.xlsx?type=sales', { user: rt.admin })
+  assert.equal(xlsx.status, 200); assert.ok(xlsx.data.startsWith('PK'))
+  assert.ok(xlsx.data.includes('Envío agencia'))
+  assert.ok(xlsx.data.includes('Departamento'))
+  assert.ok(xlsx.data.includes('Provincia'))
+  assert.ok(xlsx.data.includes('Distrito'))
 
   const pending = await svc.createSale(rt.db, a.user, input(p, a.session, { mode: 'PENDING', payments: [] }))
   const confirmed = await svc.confirmSale(rt.db, a.user, pending.id, schemas.confirmSaleSchema.parse({

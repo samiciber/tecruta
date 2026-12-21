@@ -13,10 +13,14 @@ export function serializeCompany(company) {
 export function serializeShipment(shipment) {
   return {
     id: shipment.id,
+    saleId: shipment.saleId,
     companyId: shipment.companyId,
     companyName: shipment.companyName,
     recipientName: shipment.recipientName,
     destination: shipment.destination,
+    department: shipment.department,
+    province: shipment.province,
+    district: shipment.district,
     agencyAddress: shipment.agencyAddress,
     code: shipment.code,
     status: shipment.status,
@@ -62,10 +66,14 @@ export async function createShipmentInTransaction(tx, user, input, { now = new D
   try {
     return await tx.shipment.create({
       data: {
+        saleId: input.saleId ?? null,
         companyId: company.id,
         companyName: company.name,
         recipientName: input.recipientName,
         destination: input.destination,
+        department: input.department,
+        province: input.province,
+        district: input.district,
         agencyAddress: input.agencyAddress,
         code,
         createdById: user.id,

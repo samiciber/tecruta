@@ -175,7 +175,7 @@ async function confirm(tx, user, sale, input) {
   await tx.posSale.update({ where: { id: sale.id }, data: { status: 'CONFIRMED', confirmedAt: now } })
   if (sale.orderId) await tx.order.update({ where: { id: sale.orderId }, data: { status: 'PAID', statusHistory: { create: { status: 'PAID', note: `Cobro registrado en POS: ${sale.id}` } } } })
   const shipment = input.shipment
-    ? serializeShipment(await createShipmentInTransaction(tx, user, input.shipment))
+    ? serializeShipment(await createShipmentInTransaction(tx, user, { ...input.shipment, saleId: sale.id }))
     : null
   const confirmed = await tx.posSale.findUnique({ where: { id: sale.id }, include: saleInclude })
   return shipment ? { ...confirmed, shipment } : confirmed
