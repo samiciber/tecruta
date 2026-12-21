@@ -50,7 +50,7 @@ async function updateProductStock(tx, { productId, direction, quantity }) {
       where: direction === 'OUT'
         ? { id: productId, stock: { gte: quantity } }
         : { id: productId, stock: product.stock },
-      data: { stock: nextStock },
+      data: { stock: nextStock, updatedAt: new Date() },
     })
     if (changed.count !== 1) throw new InventoryError(409, 'El stock cambió simultáneamente. Actualiza e inténtalo de nuevo.')
   }

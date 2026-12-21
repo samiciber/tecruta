@@ -9,6 +9,13 @@ import ProductForm, { productToFormValues } from './ProductForm.jsx'
 import ProductStockPanel, { MOVEMENT_TYPE_LABEL, stockStatus } from './ProductStockPanel.jsx'
 
 const PRODUCTS_PER_PAGE = 25
+const movementTime = value => value ? new Date(value).toLocaleString('es-PE', {
+  timeZone: 'America/Lima', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+}) : ''
+const activityTime = product => {
+  const time = Date.parse(product.updatedAt || product.createdAt || '')
+  return Number.isFinite(time) ? time : 0
+}
 
 function ProductPagination({ page, pages, total, onChange, position }) {
   if (total <= PRODUCTS_PER_PAGE) return null
@@ -202,7 +209,7 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
           {lastMovement ? (
             <p
               className={`mt-1 text-[11px] font-semibold ${lastMovement.direction === 'IN' ? 'text-signal-green' : 'text-signal-red'}`}
-              title={`${MOVEMENT_TYPE_LABEL[lastMovement.type] || lastMovement.type}: ${lastMovement.reason}`}
+              title={`${MOVEMENT_TYPE_LABEL[lastMovement.type] || lastMovement.type}: ${lastMovement.reason} · ${movementTime(lastMovement.occurredAt || lastMovement.createdAt)}`}
             >
               Último: {lastMovement.direction === 'IN' ? '+' : '−'}{lastMovement.quantity} · {MOVEMENT_TYPE_LABEL[lastMovement.type] || lastMovement.type}
             </p>
@@ -293,6 +300,7 @@ export default function AdminProducts() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useWorkspacePreference('products-search', new URLSearchParams(location.search).get('buscar') || '')
   useEffect(() => { const requested = new URLSearchParams(window.location.search).get('buscar'); if (requested !== null) setSearch(requested) }, [])
+  const [stockFilter, setStockFilter] = useWorkspacePreference('products-stock-filter', 'all', (value) => ['all', 'out', 'negative', 'critical'].includes(value))
   const [showCreate, setShowCreate] = useState(false)
   const [creating, setCreating] = useState(false)
   const [page, setPage] = useState(1)
@@ -317,19 +325,27 @@ export default function AdminProducts() {
       .finally(() => setLoading(false))
   }, [])
 
+  const sortedProducts = useMemo(() => [...products].sort((a, b) => activityTime(b) - activityTime(a)), [products])
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    if (!q) return products
-    return products.filter((p) => p.name.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q)
-      || (p.barcode || '').toLowerCase().includes(q) || (p.barcodes || []).some((code) => String(code).toLowerCase().includes(q)))
-  }, [products, search])
+    const matchesStock = (p) =>
+      stockFilter === 'all' ||
+      (stockFilter === 'out' && p.stock === 0) ||
+      (stockFilter === 'negative' && p.stock < 0) ||
+      (stockFilter === 'critical' && p.stock <= 0)
+    return sortedProducts.filter((p) => matchesStock(p) && (
+      !q || p.name.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q)
+      || (p.barcode || '').toLowerCase().includes(q) || (p.barcodes || []).some((code) => String(code).toLowerCase().includes(q))
+    ))
+  }, [sortedProducts, search, stockFilter])
 
   const pages = Math.max(1, Math.ceil(filtered.length / PRODUCTS_PER_PAGE))
   const currentPage = Math.min(page, pages)
   const start = (currentPage - 1) * PRODUCTS_PER_PAGE
   const visibleProducts = filtered.slice(start, start + PRODUCTS_PER_PAGE)
   const visibleIdsKey = visibleProducts.map((product) => product.id).join(',')
-  useEffect(() => { setPage(1) }, [search])
+  useEffect(() => { setPage(1) }, [search, stockFilter])
   useEffect(() => { if (page > pages) setPage(pages) }, [page, pages])
   useEffect(() => {
     if (!visibleIdsKey) {
@@ -368,7 +384,9 @@ export default function AdminProducts() {
   }
 
   const handleSaved = (updated) => {
-    setProducts((list) => list.map((p) => (p.id === updated.id ? updated : p)))
+    const stamped = { ...updated, updatedAt: updated.updatedAt || new Date().toISOString() }
+    setProducts((list) => list.map((p) => (p.id === stamped.id ? stamped : p)))
+    setPage(1)
     setMovementRefresh((value) => value + 1)
   }
   const handleDeleted = (id) => {
@@ -379,7 +397,7 @@ export default function AdminProducts() {
     setCreating(true)
     try {
       const created = await api.admin.createProduct(payload, token)
-      setProducts((list) => [created, ...list])
+      setProducts((list) => [{ ...created, updatedAt: created.updatedAt || new Date().toISOString() }, ...list])
       setPage(1)
       setShowCreate(false)
       toast?.showToast('Producto creado.', 'success')
@@ -395,14 +413,27 @@ export default function AdminProducts() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <input
-          type="search"
-          aria-label="Buscar productos por nombre, slug o SKU en todo el catálogo"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Buscar por nombre, slug o SKU…"
-          className="input-tr max-w-xs"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="search"
+            aria-label="Buscar productos por nombre, slug o SKU en todo el catálogo"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar por nombre, slug o SKU…"
+            className="input-tr w-full max-w-xs"
+          />
+          <select
+            aria-label="Filtrar productos por stock"
+            value={stockFilter}
+            onChange={(event) => setStockFilter(event.target.value)}
+            className="input-tr w-auto"
+          >
+            <option value="all">Todos los stocks</option>
+            <option value="out">Sin stock (0)</option>
+            <option value="negative">Stock negativo (&lt; 0)</option>
+            <option value="critical">Sin stock o negativo (≤ 0)</option>
+          </select>
+        </div>
         <div className="flex items-center gap-3">
           <span className="text-sm text-ink-soft dark:text-paper/60">{filtered.length} productos</span>
           <button type="button" onClick={() => setShowCreate((v) => !v)} className="btn-secondary">
@@ -422,7 +453,7 @@ export default function AdminProducts() {
       )}
 
       <p ref={summaryRef} tabIndex={-1} role="status" className="rounded text-sm text-ink-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-route dark:text-paper/70">
-        {filtered.length ? `Mostrando ${start + 1}–${Math.min(start + PRODUCTS_PER_PAGE, filtered.length)} de ${filtered.length} productos` : '0 productos'}
+        {filtered.length ? `Mostrando ${start + 1}–${Math.min(start + PRODUCTS_PER_PAGE, filtered.length)} de ${filtered.length} productos · ordenados por actividad reciente` : '0 productos'}
       </p>
       <ProductPagination page={currentPage} pages={pages} total={filtered.length} onChange={changePage} position="superior" />
       <div ref={listRef} className="overflow-x-auto rounded-xl2 border border-paper-line dark:border-night-line">
@@ -455,7 +486,7 @@ export default function AdminProducts() {
         </table>
       </div>
       <ProductPagination page={currentPage} pages={pages} total={filtered.length} onChange={changePage} position="inferior" />
-      {filtered.length === 0 && <p className="text-sm text-ink-soft dark:text-paper/60">No hay productos que coincidan con la búsqueda.</p>}
+      {filtered.length === 0 && <p className="text-sm text-ink-soft dark:text-paper/60">No hay productos que coincidan con la búsqueda o filtro de stock.</p>}
       <p className="text-xs text-ink-soft/70 dark:text-paper/40">
         Precio, "antes de", categoría, destacado y best seller: cambia el valor y presiona <Save className="inline h-3 w-3" /> para
         guardar solo esa fila. Usa <strong>Stock / movimiento</strong> para ver el stock real, registrar entradas o salidas y consultar

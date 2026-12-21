@@ -198,6 +198,20 @@ test('Clave de origen concurrente aplica un solo ingreso y rechaza otra operacio
   await assert.rejects(rt.db.$transaction(tx => service.recordConfirmedMovement(tx, { ...input, quantity: 4 })), { status: 409 })
 })
 
+test('Actividad reciente: movimientos y ediciones actualizan updatedAt para ordenar Productos', async () => {
+  const p = await rt.product(1)
+  const initial = await rt.db.product.findUnique({ where: { id: p.id }, select: { updatedAt: true } })
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  const movement = await service.createDraftMovement(rt.db, draft(p))
+  await service.confirmDraftMovement(rt.db, movement.id, rt.admin.id)
+  const afterMovement = await rt.db.product.findUnique({ where: { id: p.id }, select: { updatedAt: true } })
+  assert.ok(afterMovement.updatedAt > initial.updatedAt)
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  const edited = await api('/api/admin/products/' + p.id, { user: rt.admin, method: 'PATCH', body: { price: 11 } })
+  assert.equal(edited.status, 200)
+  assert.ok(Date.parse(edited.data.updatedAt) >= afterMovement.updatedAt.getTime())
+})
+
 test('Pedido de varias lineas falla entero y reversion sin stock queda sin aplicar', async () => {
   const a = await rt.product(1), b = await rt.product(0)
   const body = checkout(a); body.items.push({ productId: b.id, quantity: 1 })

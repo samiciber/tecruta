@@ -112,6 +112,8 @@ export function serializeProduct(product) {
     model3DPoster: product.model3DPoster ?? null,
     enable3D: product.enable3D ?? false,
     hotspots: product.hotspots ?? null,
+    createdAt: product.createdAt ?? null,
+    updatedAt: product.updatedAt ?? product.createdAt ?? null,
   }
 }
 
