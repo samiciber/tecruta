@@ -8,6 +8,7 @@ import { cashEntrySchema, closeCashSchema, confirmSaleSchema, openCashSchema, po
 import { cancelPendingSale, cashBalance, closeCash, reconcileSuspendedCash, confirmSale, createSale, manualCash, openCash, paymentConfiguration, refundSale, saleInclude } from '../lib/posService.js'
 import { posReport, reportCsv } from '../lib/posReports.js'
 import { fiscalGateway } from '../lib/fiscalGateway.js'
+import { serializeCompany } from '../lib/shipmentsService.js'
 import { amount } from '../../../src/utils/posMoney.js'
 
 export function createPosRouter({ db = prisma } = {}) {
@@ -29,6 +30,10 @@ export function createPosRouter({ db = prisma } = {}) {
       { barcodes: { some: { normalizedCode: { contains: q.toUpperCase() } } } },
     ] }, select: { id: true, name: true, sku: true, price: true, stock: true }, orderBy: { name: 'asc' }, take: 20 })
     res.json(rows)
+  }))
+  router.get('/courier-companies', asyncHandler(async (_req, res) => {
+    const rows = await db.courierCompany.findMany({ orderBy: { name: 'asc' } })
+    res.json(rows.map(serializeCompany))
   }))
   router.get('/cash', asyncHandler(async (req, res) => {
     const rows = await db.cashSession.findMany({ where: req.user.role === 'ADMIN' ? {} : { userId: req.user.id }, orderBy: { openedAt: 'desc' }, take: 100 })

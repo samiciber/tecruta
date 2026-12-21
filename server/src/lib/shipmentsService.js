@@ -1,0 +1,96 @@
+import { randomInt } from 'node:crypto'
+import { prisma } from './prisma.js'
+import { httpError } from './prismaErrors.js'
+
+export const SHIPMENT_RETENTION_MS = 60 * 60 * 1000
+
+const cutoff = (now) => new Date(now.getTime() - SHIPMENT_RETENTION_MS)
+
+export function serializeCompany(company) {
+  return { id: company.id, name: company.name, createdAt: company.createdAt }
+}
+
+export function serializeShipment(shipment) {
+  return {
+    id: shipment.id,
+    companyId: shipment.companyId,
+    companyName: shipment.companyName,
+    recipientName: shipment.recipientName,
+    destination: shipment.destination,
+    agencyAddress: shipment.agencyAddress,
+    code: shipment.code,
+    status: shipment.status,
+    createdAt: shipment.createdAt,
+    deliveredAt: shipment.deliveredAt,
+    deleteAt: shipment.status === 'DELIVERED' && shipment.deliveredAt
+      ? new Date(new Date(shipment.deliveredAt).getTime() + SHIPMENT_RETENTION_MS).toISOString()
+      : null,
+  }
+}
+
+export async function cleanupExpiredShipments({ db = prisma, now = new Date() } = {}) {
+  await db.shipment.deleteMany({
+    where: {
+      status: 'DELIVERED',
+      OR: [
+        { deliveredAt: { lte: cutoff(now) } },
+        { deliveredAt: null, createdAt: { lte: cutoff(now) } },
+      ],
+    },
+  })
+}
+
+async function createUniqueCode(tx, randomCode) {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    const value = randomCode()
+    if (!Number.isInteger(value) || value < 0 || value > 9999) continue
+    const code = String(value).padStart(4, '0')
+    const taken = await tx.shipment.findUnique({ where: { code }, select: { id: true } })
+    if (!taken) return code
+  }
+  throw httpError(503, 'No hay claves de 4 dígitos disponibles. Marca entregados los envíos antiguos o espera a que se liberen.')
+}
+
+export async function createShipmentInTransaction(tx, user, input, { now = new Date(), randomCode = () => randomInt(0, 10000) } = {}) {
+  // Serializa la generación de claves para que dos envíos simultáneos no
+  // reciban el mismo código de 4 dígitos.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('tecruta:shipment-code', 0))`
+  await cleanupExpiredShipments({ db: tx, now })
+  const company = await tx.courierCompany.findUnique({ where: { id: input.companyId } })
+  if (!company) throw httpError(400, 'La empresa de cargo seleccionada ya no existe.')
+  const code = await createUniqueCode(tx, randomCode)
+  try {
+    return await tx.shipment.create({
+      data: {
+        companyId: company.id,
+        companyName: company.name,
+        recipientName: input.recipientName,
+        destination: input.destination,
+        agencyAddress: input.agencyAddress,
+        code,
+        createdById: user.id,
+      },
+    })
+  } catch (error) {
+    if (error?.code === 'P2002') throw httpError(409, 'La clave generada coincidió con otro envío. Inténtalo nuevamente.')
+    throw error
+  }
+}
+
+export async function createShipmentRecord(db, user, input, options = {}) {
+  return db.$transaction((tx) => createShipmentInTransaction(tx, user, input, options))
+}
+
+export async function createCourierCompanyRecord(db, name) {
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`tecruta:courier-company:${name.toLowerCase()}`}, 0))`
+    const existing = await tx.courierCompany.findFirst({ where: { name: { equals: name, mode: 'insensitive' } } })
+    if (existing) throw httpError(409, 'Ya existe una empresa de cargo con ese nombre.')
+    try {
+      return await tx.courierCompany.create({ data: { name } })
+    } catch (error) {
+      if (error?.code === 'P2002') throw httpError(409, 'Ya existe una empresa de cargo con ese nombre.')
+      throw error
+    }
+  })
+}

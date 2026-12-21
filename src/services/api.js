@@ -57,6 +57,7 @@ export const api = {
     config: token => request('/api/pos/config', { token }),
     setConfig: (body, token) => request('/api/pos/config', { method: 'PUT', body, token }),
     search: (q, token, options = {}) => request(`/api/pos/products?${new URLSearchParams({ q })}`, { token, ...options }),
+    courierCompanies: token => request('/api/pos/courier-companies', { token }),
     sales: token => request('/api/pos/sales', { token }),
     sale: (id, token) => request(`/api/pos/sales/${encodeURIComponent(id)}`, { token }),
     webOrder: (id, token) => request(`/api/pos/web-orders/${encodeURIComponent(id)}`, { token }),

@@ -285,3 +285,47 @@ test('Ventas, pendientes y devoluciones funcionan sin turno de caja visible', as
   const adminInternal = await rt.db.cashSession.findFirst({ where: { userId: adminNoCash.id, status: 'OPEN' } })
   assert.ok(adminInternal); assert.equal(await svc.cashBalance(rt.db, adminInternal), -1000n)
 })
+
+test('Venta con Envío agencia genera la clave y revierte todo si el envío falla', async () => {
+  const company = await rt.db.courierCompany.create({ data: { name: `QA Envío ${key()}` } })
+  const a = await actor(), p = await product(3)
+  const shipment = {
+    companyId: company.id,
+    recipientName: 'Cliente Envío QA',
+    destination: 'Lima / Lima / Miraflores',
+    agencyAddress: null,
+  }
+  const sale = await svc.createSale(rt.db, a.user, input(p, a.session, { shipment }))
+  assert.equal(sale.status, 'CONFIRMED')
+  assert.match(sale.shipment.code, /^\d{4}$/)
+  assert.equal(sale.shipment.companyName, company.name)
+  assert.equal(sale.shipment.recipientName, 'Cliente Envío QA')
+  assert.equal(await stock(p.id), 2)
+  assert.equal(await rt.db.shipment.count({ where: { id: sale.shipment.id } }), 1)
+
+  const pending = await svc.createSale(rt.db, a.user, input(p, a.session, { mode: 'PENDING', payments: [] }))
+  const confirmed = await svc.confirmSale(rt.db, a.user, pending.id, schemas.confirmSaleSchema.parse({
+    requestId: key(), sessionId: a.session.id,
+    payments: [{ method: 'cashOnDelivery', amount: '10.00', verified: true }],
+    shipment: { ...shipment, recipientName: 'Otro destinatario QA' },
+  }))
+  assert.match(confirmed.shipment.code, /^\d{4}$/)
+  assert.equal(confirmed.shipment.recipientName, 'Otro destinatario QA')
+  assert.equal(await stock(p.id), 1)
+
+  const salesBefore = await rt.db.posSale.count(), shipmentsBefore = await rt.db.shipment.count()
+  await assert.rejects(svc.createSale(rt.db, a.user, input(p, a.session, { shipment: { ...shipment, companyId: 'no-existe' } })), { status: 400 })
+  assert.equal(await stock(p.id), 1)
+  assert.equal(await rt.db.posSale.count(), salesBefore)
+  assert.equal(await rt.db.shipment.count(), shipmentsBefore)
+
+  const pendingWithShipment = schemas.saleSchema.parse({
+    requestId: key(), sessionId: a.session.id, mode: 'PENDING',
+    items: [{ productId: p.id, quantity: 1, expectedPrice: '10.00' }], payments: [], shipment,
+  })
+  await assert.rejects(svc.createSale(rt.db, a.user, pendingWithShipment), { status: 400 })
+  assert.equal(await stock(p.id), 1)
+
+  assert.equal((await call('/courier-companies', { user: rt.cashier })).status, 200)
+  assert.equal((await call('/courier-companies', { user: rt.warehouse })).status, 403)
+})

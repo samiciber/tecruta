@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { cents, amount, returnCents } from '../../../src/utils/posMoney.js'
 import { recordConfirmedMovement, InventoryError } from './inventoryService.js'
 import {audit} from './staffSecurity.js'
+import { createShipmentInTransaction, serializeShipment } from './shipmentsService.js'
 
 export const saleInclude = {
   items: { include: { returns: true }, orderBy: { id: 'asc' } },
@@ -173,13 +174,18 @@ async function confirm(tx, user, sale, input) {
   }
   await tx.posSale.update({ where: { id: sale.id }, data: { status: 'CONFIRMED', confirmedAt: now } })
   if (sale.orderId) await tx.order.update({ where: { id: sale.orderId }, data: { status: 'PAID', statusHistory: { create: { status: 'PAID', note: `Cobro registrado en POS: ${sale.id}` } } } })
-  return tx.posSale.findUnique({ where: { id: sale.id }, include: saleInclude })
+  const shipment = input.shipment
+    ? serializeShipment(await createShipmentInTransaction(tx, user, input.shipment))
+    : null
+  const confirmed = await tx.posSale.findUnique({ where: { id: sale.id }, include: saleInclude })
+  return shipment ? { ...confirmed, shipment } : confirmed
 }
 
 export function createSale(db, user, input) {
   return posOperation(db, user, 'CREATE_SALE', input, async tx => {
     await lockOrder(tx, input.orderId)
     if (input.sessionId) await resolveCashSession(tx, user, input.sessionId)
+    if (input.mode === 'PENDING' && input.shipment) fail(400, 'El envío por agencia se genera al confirmar el cobro.')
     let lines, customerName = input.customerName?.trim() || null, customerDocument = input.customerDocument?.trim() || null
     let subtotal = 0n, discount = money(input.discount)
     if (customerDocument && !customerName) fail(400, 'Indica el nombre del cliente identificado.')
