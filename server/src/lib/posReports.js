@@ -13,6 +13,7 @@ const REPORT_LABELS = {
   counted: 'Contado', difference: 'Diferencia', note: 'Observación',
   envioAgencia: 'Envío agencia', departamento: 'Departamento', provincia: 'Provincia', distrito: 'Distrito',
   descuentaStock: 'Descuenta stock',
+  paraProvincia: 'Para provincia', dni: 'DNI / Documento', telefono: 'Teléfono', direccion: 'Dirección', correo: 'Correo',
 }
 const REPORT_SHEETS = { sales: 'Ventas', payments: 'Pagos', products: 'Productos', refunds: 'Devoluciones', cash: 'Cajas', 'low-stock': 'Stock bajo' }
 const NUMERIC_COLUMNS = new Set(['subtotal', 'discount', 'total', 'refunded', 'net', 'amount', 'received', 'change', 'gross', 'opening', 'expected', 'counted', 'difference', 'quantity', 'returned', 'stock', 'historicalCost', 'profit'])
@@ -72,14 +73,16 @@ export async function posReport(db, user, filters) {
       rows = (await db.product.findMany({ where: { stock: { lte: 5 }, ...(filters.productId ? { id: filters.productId } : {}) }, select: { id: true, sku: true, name: true, stock: true }, orderBy: { stock: 'asc' }, take: 10001 }))
       break
     default:
-      rows = (await db.posSale.findMany({ where: saleWhere, orderBy: { confirmedAt: 'desc' }, include: { refunds: true, shipment: { select: { companyName: true, department: true, province: true, district: true, destination: true } } }, take: 10001 }))
+      rows = (await db.posSale.findMany({ where: saleWhere, orderBy: { confirmedAt: 'desc' }, include: { refunds: true, shipment: { select: { companyName: true, department: true, province: true, district: true, destination: true, isProvince: true, recipientDocument: true, recipientPhone: true, recipientAddress: true, recipientEmail: true } } }, take: 10001 }))
         .map(row => {
           const refunded = row.refunds.reduce((sum, refund) => sum + value(refund.amount), 0n)
           const destination = row.shipment?.destination?.split(' — ')[0]?.split(' / ') || []
           const department = row.shipment?.department || (destination.length >= 3 ? destination[0] : null)
           const province = row.shipment?.province || (destination.length >= 3 ? destination[1] : null)
           const district = row.shipment?.district || (destination.length >= 3 ? destination[2] : null)
-          return { id: row.id, userId: row.userId, orderId: row.orderId, fecha: row.confirmedAt, status: row.status, customer: row.customerName || 'Consumidor final', subtotal: String(row.subtotal), discount: String(row.discount), total: String(row.total), refunded: amount(refunded), net: amount(value(row.total) - refunded), approvedById: row.approvedById, historicalCost: null, profit: null, envioAgencia: row.shipment?.companyName || null, departamento: department, provincia: province, distrito: district, descuentaStock: row.deductStock === false ? 'No' : 'Sí' }
+          const normalizedDepartment = String(department || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+          const isProvince = row.shipment?.isProvince === true || (row.shipment?.isProvince == null && Boolean(department) && !['LIMA', 'CALLAO'].includes(normalizedDepartment))
+          return { id: row.id, userId: row.userId, orderId: row.orderId, fecha: row.confirmedAt, status: row.status, customer: row.customerName || 'Consumidor final', subtotal: String(row.subtotal), discount: String(row.discount), total: String(row.total), refunded: amount(refunded), net: amount(value(row.total) - refunded), approvedById: row.approvedById, historicalCost: null, profit: null, envioAgencia: row.shipment?.companyName || null, departamento: department, provincia: province, distrito: district, descuentaStock: row.deductStock === false ? 'No' : 'Sí', paraProvincia: isProvince ? 'Sí' : 'No', dni: row.shipment?.recipientDocument || null, telefono: row.shipment?.recipientPhone || null, direccion: row.shipment?.recipientAddress || null, correo: row.shipment?.recipientEmail || null }
         })
   }
   if (rows.length > 10000) throw new InventoryError(422, 'Reduce los filtros: el reporte supera 10 000 registros.')

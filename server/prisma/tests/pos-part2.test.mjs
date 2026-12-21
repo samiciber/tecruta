@@ -292,6 +292,11 @@ test('Venta con Envío agencia genera la clave y revierte todo si el envío fall
   const shipment = {
     companyId: company.id,
     recipientName: 'Cliente Envío QA',
+    isProvince: true,
+    recipientDocument: '12345678',
+    recipientPhone: '999999999',
+    recipientAddress: 'Av. Prueba 123',
+    recipientEmail: 'cliente@example.test',
     destination: 'Lima / Lima / Miraflores',
     department: 'Lima',
     province: 'Lima',
@@ -304,6 +309,11 @@ test('Venta con Envío agencia genera la clave y revierte todo si el envío fall
   assert.equal(sale.shipment.companyName, company.name)
   assert.equal(sale.shipment.recipientName, 'Cliente Envío QA')
   assert.equal(sale.shipment.saleId, sale.id)
+  assert.equal(sale.shipment.isProvince, true)
+  assert.equal(sale.shipment.recipientDocument, '12345678')
+  assert.equal(sale.shipment.recipientPhone, '999999999')
+  assert.equal(sale.shipment.recipientAddress, 'Av. Prueba 123')
+  assert.equal(sale.shipment.recipientEmail, 'cliente@example.test')
   assert.equal(sale.shipment.department, 'Lima')
   assert.equal(sale.shipment.province, 'Lima')
   assert.equal(sale.shipment.district, 'Miraflores')
@@ -317,6 +327,11 @@ test('Venta con Envío agencia genera la clave y revierte todo si el envío fall
   assert.equal(reportRow.departamento, 'Lima')
   assert.equal(reportRow.provincia, 'Lima')
   assert.equal(reportRow.distrito, 'Miraflores')
+  assert.equal(reportRow.paraProvincia, 'Sí')
+  assert.equal(reportRow.dni, '12345678')
+  assert.equal(reportRow.telefono, '999999999')
+  assert.equal(reportRow.direccion, 'Av. Prueba 123')
+  assert.equal(reportRow.correo, 'cliente@example.test')
   const xlsx = await call('/reports/export.xlsx?type=sales', { user: rt.admin })
   assert.equal(xlsx.status, 200); assert.ok(xlsx.data.startsWith('PK'))
   assert.ok(xlsx.data.includes('Envío agencia'))

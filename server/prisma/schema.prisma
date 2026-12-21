@@ -902,6 +902,11 @@ model Shipment {
   company       CourierCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
   companyName   String
   recipientName String
+  recipientDocument String?
+  recipientPhone String?
+  recipientEmail String?
+  recipientAddress String?
+  isProvince    Boolean?
   destination   String
   department    String?
   province      String?

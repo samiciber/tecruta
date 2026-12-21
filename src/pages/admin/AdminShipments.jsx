@@ -119,7 +119,7 @@ export default function AdminShipments() {
   const [pending, setPending] = useState([])
   const [delivered, setDelivered] = useState([])
   const [companies, setCompanies] = useState([])
-  const [form, setForm] = useState({ companyId: '', recipientName: '', destination: '', agencyAddress: '' })
+  const [form, setForm] = useState({ companyId: '', isProvince: true, recipientName: '', recipientDocument: '', recipientPhone: '', recipientAddress: '', recipientEmail: '', destination: '', agencyAddress: '' })
   const [companyName, setCompanyName] = useState('')
   const [agencyQuery, setAgencyQuery] = useState('')
   const [selectedAgencyId, setSelectedAgencyId] = useState('')
@@ -248,20 +248,26 @@ export default function AdminShipments() {
         destination: form.destination,
         agencyAddress: form.agencyAddress || null,
       }
-      const payload = selectedAgency
-        ? { ...basePayload, department: selectedAgency.department, province: selectedAgency.province, district: selectedAgency.district }
-        : basePayload
+      const payload = {
+        ...basePayload,
+        isProvince: form.isProvince,
+        recipientDocument: form.recipientDocument.trim() || null,
+        recipientPhone: form.recipientPhone.trim() || null,
+        recipientAddress: form.recipientAddress.trim() || null,
+        recipientEmail: form.recipientEmail.trim() || null,
+        ...(selectedAgency ? { department: selectedAgency.department, province: selectedAgency.province, district: selectedAgency.district } : {}),
+      }
       let created
       try {
         created = await api.admin.createShipment(payload, token)
       } catch (error) {
         // Compatibilidad temporal con una API anterior que aún no conoce ubigeo.
-        if (!selectedAgency || !/department|province|district|Llaves desconocidas/i.test(error.message || '')) throw error
+        if (!/department|province|district|isProvince|recipientDocument|recipientPhone|recipientAddress|recipientEmail|Llaves desconocidas/i.test(error.message || '')) throw error
         created = await api.admin.createShipment(basePayload, token)
       }
       setPending((current) => [created, ...current])
       setRevealed((current) => new Set(current).add(created.id))
-      setForm((current) => ({ ...current, recipientName: '', destination: '', agencyAddress: '' }))
+      setForm((current) => ({ ...current, isProvince: true, recipientName: '', recipientDocument: '', recipientPhone: '', recipientAddress: '', recipientEmail: '', destination: '', agencyAddress: '' }))
       setSelectedAgencyId('')
       setAgencyQuery('')
       toast?.showToast(`Envío registrado. Clave ${created.code} generada.`, 'success')
@@ -432,6 +438,53 @@ export default function AdminShipments() {
                   placeholder="Nombre y apellido de quien recibe"
                 />
               </Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="DNI / Documento">
+                  <input
+                    aria-label="DNI o documento del destinatario"
+                    maxLength={40}
+                    className="input-tr"
+                    value={form.recipientDocument}
+                    onChange={(event) => patchForm('recipientDocument', event.target.value)}
+                    placeholder="DNI o documento"
+                  />
+                </Field>
+                <Field label="Teléfono">
+                  <input
+                    aria-label="Teléfono del destinatario"
+                    maxLength={40}
+                    className="input-tr"
+                    value={form.recipientPhone}
+                    onChange={(event) => patchForm('recipientPhone', event.target.value)}
+                    placeholder="Teléfono de contacto"
+                  />
+                </Field>
+              </div>
+              <Field label="Dirección del cliente (opcional)">
+                <input
+                  aria-label="Dirección del destinatario"
+                  maxLength={240}
+                  className="input-tr"
+                  value={form.recipientAddress}
+                  onChange={(event) => patchForm('recipientAddress', event.target.value)}
+                  placeholder="Dirección de entrega o referencia"
+                />
+              </Field>
+              <Field label="Correo (opcional)">
+                <input
+                  aria-label="Correo del destinatario"
+                  type="email"
+                  maxLength={120}
+                  className="input-tr"
+                  value={form.recipientEmail}
+                  onChange={(event) => patchForm('recipientEmail', event.target.value)}
+                  placeholder="correo@ejemplo.com"
+                />
+              </Field>
+              <label className="flex items-center gap-2 text-sm text-ink dark:text-paper">
+                <input type="checkbox" checked={form.isProvince} onChange={(event) => patchForm('isProvince', event.target.checked)} className="h-4 w-4" />
+                Envío a provincia
+              </label>
               <Field label="Destino">
                 <input
                   required

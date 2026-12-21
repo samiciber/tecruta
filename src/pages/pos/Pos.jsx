@@ -20,7 +20,7 @@ const safe = value => { try { return cents(String(value || '0')) } catch { retur
 const sol = value => `S/ ${Number(value || 0).toFixed(2)}`
 const date = value => value ? new Date(value).toLocaleString('es-PE', { timeZone: 'America/Lima' }) : '—'
 const statusLabel = { PENDING: 'Pago pendiente', CONFIRMED: 'Confirmada', CANCELLED: 'Pendiente cancelada', RETURNED: 'Devuelta', VOIDED: 'Anulada' }
-const reportLabels = { id: 'Referencia', saleId: 'Venta', userId: 'Responsable', orderId: 'Pedido web', fecha: 'Fecha (Lima)', status: 'Estado', customer: 'Cliente', subtotal: 'Subtotal', discount: 'Descuento', total: 'Total', refunded: 'Devuelto', net: 'Neto', approvedById: 'Aprobó descuento', historicalCost: 'Costo histórico', profit: 'Utilidad', method: 'Método', amount: 'Importe', received: 'Recibido', change: 'Vuelto', reference: 'Referencia de pago', productId: 'Producto', sku: 'SKU', name: 'Nombre', quantity: 'Unidades', returned: 'Devueltas', gross: 'Venta neta de descuento', reason: 'Motivo', kind: 'Operación', stock: 'Stock', envioAgencia: 'Envío agencia', departamento: 'Departamento', provincia: 'Provincia', distrito: 'Distrito', descuentaStock: 'Descuenta stock' }
+const reportLabels = { id: 'Referencia', saleId: 'Venta', userId: 'Responsable', orderId: 'Pedido web', fecha: 'Fecha (Lima)', status: 'Estado', customer: 'Cliente', subtotal: 'Subtotal', discount: 'Descuento', total: 'Total', refunded: 'Devuelto', net: 'Neto', approvedById: 'Aprobó descuento', historicalCost: 'Costo histórico', profit: 'Utilidad', method: 'Método', amount: 'Importe', received: 'Recibido', change: 'Vuelto', reference: 'Referencia de pago', productId: 'Producto', sku: 'SKU', name: 'Nombre', quantity: 'Unidades', returned: 'Devueltas', gross: 'Venta neta de descuento', reason: 'Motivo', kind: 'Operación', stock: 'Stock', envioAgencia: 'Envío agencia', departamento: 'Departamento', provincia: 'Provincia', distrito: 'Distrito', descuentaStock: 'Descuenta stock', paraProvincia: 'Para provincia', dni: 'DNI / Documento', telefono: 'Teléfono', direccion: 'Dirección', correo: 'Correo' }
 const reportFileNames = { sales: 'ventas', payments: 'pagos', products: 'productos', refunds: 'devoluciones', 'low-stock': 'stock-bajo' }
 const monetaryColumns = new Set(['subtotal', 'discount', 'total', 'refunded', 'net', 'amount', 'received', 'change', 'gross'])
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
@@ -75,7 +75,7 @@ function PosWorkspace({ user, token }) {
   const [operators, setOperators] = useState([])
   const [sales, setSales] = useState([])
   const [companies, setCompanies] = useState([])
-  const [shipping, setShipping] = useState({ enabled: false, companyId: '', recipientName: '', department: '', province: '', district: '', agencyAddress: '' })
+  const [shipping, setShipping] = useState({ enabled: false, isProvince: true, companyId: '', recipientName: '', recipientDocument: '', recipientPhone: '', recipientAddress: '', recipientEmail: '', department: '', province: '', district: '', agencyAddress: '' })
   const [cart, setCart] = useState([]), [query, setQuery] = useState(''), [found, setFound] = useState([]), [code, setCode] = useState('')
   const [payments, setPayments] = useState([newPayment()])
   const [customer, setCustomer] = useState({ name: '', document: '' }), [discount, setDiscount] = useState('0.00'), [discountReason, setDiscountReason] = useState('')
@@ -103,6 +103,7 @@ function PosWorkspace({ user, token }) {
   useEffect(() => { const selected = new URLSearchParams(location.search).get('venta'); if (selected) setSelectedSale(sales.find(row => row.id === selected) || null) }, [location.search, sales])
   const frozen = busy || Boolean(attempt) || loadingWeb || recovering || Boolean(recoverable) || Boolean(recoveryProblem)
   const suggestedRecipient = (customer.name.trim() || pendingSale?.customerName || (webOrder ? `${webOrder.customerNombre || ''} ${webOrder.customerApellido || ''}`.trim() : '')).trim()
+  const suggestedDocument = (customer.document || pendingSale?.customerDocument || '').trim()
   const shippingReady = !shipping.enabled || Boolean(shipping.companyId && shipping.recipientName.trim() && shipping.department && shipping.province && shipping.district)
   const subtotal = cart.reduce((sum, line) => sum + safe(line.price) * BigInt(Number.isInteger(line.quantity) ? line.quantity : 0), 0n)
   const total = pendingSale ? safe(pendingSale.total) : webOrder ? safe(webOrder.total) : subtotal >= safe(discount) ? subtotal - safe(discount) : 0n
@@ -154,6 +155,10 @@ function PosWorkspace({ user, token }) {
     if (!shipping.enabled || shipping.recipientName.trim() || !suggestedRecipient) return
     setShipping(current => ({ ...current, recipientName: suggestedRecipient }))
   }, [shipping.enabled, shipping.recipientName, suggestedRecipient])
+  useEffect(() => {
+    if (!shipping.enabled || shipping.recipientDocument.trim() || !suggestedDocument) return
+    setShipping(current => ({ ...current, recipientDocument: suggestedDocument }))
+  }, [shipping.enabled, shipping.recipientDocument, suggestedDocument])
   useEffect(() => {
     let active = true
     Promise.all([api.getFooter(), api.getSiteSettings()])
@@ -229,13 +234,14 @@ function PosWorkspace({ user, token }) {
     draftId.current = crypto.randomUUID(); setRecoverable(null); setReviewRecovery(false)
     setCart([]); setLastIdentified(null); setCustomerOpen(false); setWebId(''); setWebOrder(null); setPendingSale(null); setDiscount('0.00'); setDiscountReason(''); setCustomer({ name: '', document: '' }); setPayments([newPayment(config.methods.some(method => method.key === 'cashOnDelivery') ? 'cashOnDelivery' : config.methods[0]?.key)]); setLastSale(null)
     setSkipStock(false)
-    setShipping(current => ({ enabled: false, companyId: current.companyId, recipientName: '', department: '', province: '', district: '', agencyAddress: '' }))
+    setShipping(current => ({ enabled: false, isProvince: true, companyId: current.companyId, recipientName: '', recipientDocument: '', recipientPhone: '', recipientAddress: '', recipientEmail: '', department: '', province: '', district: '', agencyAddress: '' }))
   }
   const toggleShipping = enabled => setShipping(current => ({
     ...current,
     enabled,
     companyId: current.companyId || companies[0]?.id || '',
     recipientName: current.recipientName || suggestedRecipient,
+    recipientDocument: current.recipientDocument || suggestedDocument,
   }))
   const confirmDiscardDraft = (keepPendingId = null, keepWebId = null) => {
     if (pendingSale?.id === keepPendingId) return true
@@ -357,8 +363,13 @@ function PosWorkspace({ user, token }) {
       return simulateTestSale(plan)
     }
     const shipmentPayload = shipping.enabled ? {
+      isProvince: shipping.isProvince,
       companyId: shipping.companyId,
       recipientName: shipping.recipientName.trim(),
+      recipientDocument: shipping.recipientDocument.trim() || null,
+      recipientPhone: shipping.recipientPhone.trim() || null,
+      recipientAddress: shipping.recipientAddress.trim() || null,
+      recipientEmail: shipping.recipientEmail.trim() || null,
       destination: [shipping.department, shipping.province, shipping.district].filter(Boolean).join(' / '),
       department: shipping.department || null,
       province: shipping.province || null,
@@ -500,6 +511,22 @@ function PosWorkspace({ user, token }) {
                     <label className="pos-label">Nombre de quien recibe
                       <input aria-label="Nombre de quien recibe el envío" className="pos-input" maxLength={120} value={shipping.recipientName} onChange={e => setShipping(current => ({ ...current, recipientName: e.target.value }))} placeholder="Nombre de quien recibe" />
                     </label>
+                    <label className="pos-label">DNI / Documento
+                      <input aria-label="DNI o documento del envío" className="pos-input" maxLength={40} value={shipping.recipientDocument} onChange={e => setShipping(current => ({ ...current, recipientDocument: e.target.value }))} placeholder="DNI o documento" />
+                    </label>
+                    <label className="pos-label">Teléfono
+                      <input aria-label="Teléfono del envío" className="pos-input" maxLength={40} value={shipping.recipientPhone} onChange={e => setShipping(current => ({ ...current, recipientPhone: e.target.value }))} placeholder="Teléfono de contacto" />
+                    </label>
+                    <label className="pos-label sm:col-span-2">Dirección del cliente
+                      <input aria-label="Dirección del cliente del envío" className="pos-input" maxLength={240} value={shipping.recipientAddress} onChange={e => setShipping(current => ({ ...current, recipientAddress: e.target.value }))} placeholder="Dirección de entrega o referencia" />
+                    </label>
+                    <label className="pos-label sm:col-span-2">Correo (opcional)
+                      <input aria-label="Correo del envío" type="email" className="pos-input" maxLength={120} value={shipping.recipientEmail} onChange={e => setShipping(current => ({ ...current, recipientEmail: e.target.value }))} placeholder="correo@ejemplo.com" />
+                    </label>
+                    <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                      <input type="checkbox" checked={shipping.isProvince} onChange={e => setShipping(current => ({ ...current, isProvince: e.target.checked }))} className="h-4 w-4" />
+                      Envío a provincia
+                    </label>
                     <div className="sm:col-span-2">
                       <UbigeoSelector
                         value={{ departamento: shipping.department, provincia: shipping.province, distrito: shipping.district }}
@@ -510,8 +537,8 @@ function PosWorkspace({ user, token }) {
                       <input aria-label="Dirección de agencia del envío" className="pos-input" maxLength={240} value={shipping.agencyAddress} onChange={e => setShipping(current => ({ ...current, agencyAddress: e.target.value }))} placeholder="Opcional" />
                     </label>
                     {!companies.length && <p className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-2">No hay empresas de cargo guardadas. Agrégalas en Envíos por agencia.</p>}
-                    {suggestedRecipient && shipping.recipientName !== suggestedRecipient && (
-                      <button type="button" className="pos-secondary justify-self-start text-xs sm:col-span-2" onClick={() => setShipping(current => ({ ...current, recipientName: suggestedRecipient }))}>Usar nombre del cliente</button>
+                    {(suggestedRecipient || suggestedDocument) && (shipping.recipientName !== suggestedRecipient || shipping.recipientDocument !== suggestedDocument) && (
+                      <button type="button" className="pos-secondary justify-self-start text-xs sm:col-span-2" onClick={() => setShipping(current => ({ ...current, recipientName: suggestedRecipient, recipientDocument: suggestedDocument }))}>Usar datos del cliente</button>
                     )}
                   </div>
                 )}

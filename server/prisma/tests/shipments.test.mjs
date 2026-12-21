@@ -43,6 +43,11 @@ test('envíos por agencia: empresas, destino único, dirección opcional, clave 
   const payload = {
     companyId: company.data.id,
     recipientName: '  María López  ',
+    recipientDocument: '  12345678  ',
+    recipientPhone: '  999999999  ',
+    recipientAddress: '  Av. Cliente 123  ',
+    recipientEmail: '  maria@example.test  ',
+    isProvince: true,
     destination: '  AREQUIPA / AREQUIPA / ALTO SELVA ALEGRE — AV AUGUSTO SALAZAR BONDY  ',
     agencyAddress: '  AV. AUGUSTO SALAZAR BONDY MZ J LT 4  ',
   }
@@ -51,6 +56,11 @@ test('envíos por agencia: empresas, destino único, dirección opcional, clave 
   assert.match(first.data.code, /^\d{4}$/)
   assert.equal(first.data.recipientName, 'María López')
   assert.equal(first.data.companyName, 'Shalom')
+  assert.equal(first.data.recipientDocument, '12345678')
+  assert.equal(first.data.recipientPhone, '999999999')
+  assert.equal(first.data.recipientAddress, 'Av. Cliente 123')
+  assert.equal(first.data.recipientEmail, 'maria@example.test')
+  assert.equal(first.data.isProvince, true)
   assert.equal(first.data.destination, 'AREQUIPA / AREQUIPA / ALTO SELVA ALEGRE — AV AUGUSTO SALAZAR BONDY')
   assert.equal(first.data.agencyAddress, 'AV. AUGUSTO SALAZAR BONDY MZ J LT 4')
   assert.equal(first.data.status, 'PENDING')
