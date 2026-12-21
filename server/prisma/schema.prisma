@@ -688,6 +688,7 @@ model PosSale {
   userId String
   user User @relation("PosSaleActor", fields: [userId], references: [id], onDelete: Restrict)
   status PosSaleStatus @default(PENDING)
+  deductStock Boolean @default(true)
   cancellationReason String?
   customerName String?
   customerDocument String?

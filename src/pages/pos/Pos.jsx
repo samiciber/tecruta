@@ -20,7 +20,7 @@ const safe = value => { try { return cents(String(value || '0')) } catch { retur
 const sol = value => `S/ ${Number(value || 0).toFixed(2)}`
 const date = value => value ? new Date(value).toLocaleString('es-PE', { timeZone: 'America/Lima' }) : '—'
 const statusLabel = { PENDING: 'Pago pendiente', CONFIRMED: 'Confirmada', CANCELLED: 'Pendiente cancelada', RETURNED: 'Devuelta', VOIDED: 'Anulada' }
-const reportLabels = { id: 'Referencia', saleId: 'Venta', userId: 'Responsable', orderId: 'Pedido web', fecha: 'Fecha (Lima)', status: 'Estado', customer: 'Cliente', subtotal: 'Subtotal', discount: 'Descuento', total: 'Total', refunded: 'Devuelto', net: 'Neto', approvedById: 'Aprobó descuento', historicalCost: 'Costo histórico', profit: 'Utilidad', method: 'Método', amount: 'Importe', received: 'Recibido', change: 'Vuelto', reference: 'Referencia de pago', productId: 'Producto', sku: 'SKU', name: 'Nombre', quantity: 'Unidades', returned: 'Devueltas', gross: 'Venta neta de descuento', reason: 'Motivo', kind: 'Operación', stock: 'Stock', envioAgencia: 'Envío agencia', departamento: 'Departamento', provincia: 'Provincia', distrito: 'Distrito' }
+const reportLabels = { id: 'Referencia', saleId: 'Venta', userId: 'Responsable', orderId: 'Pedido web', fecha: 'Fecha (Lima)', status: 'Estado', customer: 'Cliente', subtotal: 'Subtotal', discount: 'Descuento', total: 'Total', refunded: 'Devuelto', net: 'Neto', approvedById: 'Aprobó descuento', historicalCost: 'Costo histórico', profit: 'Utilidad', method: 'Método', amount: 'Importe', received: 'Recibido', change: 'Vuelto', reference: 'Referencia de pago', productId: 'Producto', sku: 'SKU', name: 'Nombre', quantity: 'Unidades', returned: 'Devueltas', gross: 'Venta neta de descuento', reason: 'Motivo', kind: 'Operación', stock: 'Stock', envioAgencia: 'Envío agencia', departamento: 'Departamento', provincia: 'Provincia', distrito: 'Distrito', descuentaStock: 'Descuenta stock' }
 const reportFileNames = { sales: 'ventas', payments: 'pagos', products: 'productos', refunds: 'devoluciones', 'low-stock': 'stock-bajo' }
 const monetaryColumns = new Set(['subtotal', 'discount', 'total', 'refunded', 'net', 'amount', 'received', 'change', 'gross'])
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
@@ -79,6 +79,7 @@ function PosWorkspace({ user, token }) {
   const [cart, setCart] = useState([]), [query, setQuery] = useState(''), [found, setFound] = useState([]), [code, setCode] = useState('')
   const [payments, setPayments] = useState([newPayment()])
   const [customer, setCustomer] = useState({ name: '', document: '' }), [discount, setDiscount] = useState('0.00'), [discountReason, setDiscountReason] = useState('')
+  const [skipStock, setSkipStock] = useState(false)
   const [webId, setWebId] = useState(() => new URLSearchParams(location.search).get('order') || ''), [webOrder, setWebOrder] = useState(null), [pendingSale, setPendingSale] = useState(null)
   const [lastSale, setLastSale] = useState(null), [selectedSale, setSelectedSale] = useState(null)
   const [message, setMessage] = useState(null), [busy, setBusy] = useState(false), [connected, setConnected] = useState(navigator.onLine)
@@ -119,6 +120,7 @@ function PosWorkspace({ user, token }) {
     : !payments.every(row => row.verified) ? 'Marca la verificación de cada pago para continuar.'
     : scanning > 0 ? 'Espera a que termine la búsqueda del producto.'
     : frozen ? 'Resuelve el aviso pendiente antes de cobrar.'
+    : skipStock ? 'Todo listo: la venta se guardará sin descontar stock.'
     : 'Todo listo para confirmar la venta.'
   let expectedRefund = 0n
   if (selectedSale) for (const line of selectedSale.items) {
@@ -200,7 +202,7 @@ function PosWorkspace({ user, token }) {
     setLastIdentified(product)
     setCart(current => {
       const line = current.find(row => row.id === product.id)
-      if ((line?.quantity ?? 0) >= product.stock) { notify('No hay más unidades disponibles.', 'error'); return current }
+      if (!skipStock && (line?.quantity ?? 0) >= product.stock) { notify('No hay más unidades disponibles.', 'error'); return current }
       return line ? current.map(row => row.id === product.id ? { ...row, quantity: row.quantity + 1, stock: product.stock, price: String(product.price) } : row) : [...current, { ...product, price: String(product.price), quantity: 1 }]
     })
     // Limpia la búsqueda al elegir un producto para poder buscar el siguiente.
@@ -226,6 +228,7 @@ function PosWorkspace({ user, token }) {
     try { clearDraft(user.id, draftId.current) } catch { setRecoveryProblem('No se pudo limpiar el carrito local. Revisa su recuperación antes de iniciar otra venta.') }
     draftId.current = crypto.randomUUID(); setRecoverable(null); setReviewRecovery(false)
     setCart([]); setLastIdentified(null); setCustomerOpen(false); setWebId(''); setWebOrder(null); setPendingSale(null); setDiscount('0.00'); setDiscountReason(''); setCustomer({ name: '', document: '' }); setPayments([newPayment(config.methods.some(method => method.key === 'cashOnDelivery') ? 'cashOnDelivery' : config.methods[0]?.key)]); setLastSale(null)
+    setSkipStock(false)
     setShipping(current => ({ enabled: false, companyId: current.companyId, recipientName: '', department: '', province: '', district: '', agencyAddress: '' }))
   }
   const toggleShipping = enabled => setShipping(current => ({
@@ -268,6 +271,7 @@ function PosWorkspace({ user, token }) {
         const sale = await api.pos.sale(recoverable.referenceId, token)
         if (sale.status !== 'PENDING') throw new Error('La venta guardada ya no está pendiente. Revisa el historial; no vuelvas a cobrarla.')
         setPendingSale(sale); setCart(sale.items.map(line => ({ id: line.productId, name: line.name, sku: line.sku, price: String(line.unitPrice), quantity: line.quantity, stock: null })))
+        setSkipStock(sale.deductStock === false)
       }
       draftId.current = recoverable.id; setRecoverable(null); setPayments([newPayment(config.methods.some(method => method.key === 'cashOnDelivery') ? 'cashOnDelivery' : config.methods[0]?.key)]); setReviewRecovery(true)
       notify('Carrito recuperado con datos consultados al servidor. Revisa precios y existencias; vuelve a introducir y verificar los pagos.'); navigate('/pos')
@@ -362,14 +366,14 @@ function PosWorkspace({ user, token }) {
       agencyAddress: shipping.agencyAddress.trim() || null,
     } : undefined
     if (pendingSale) return run(`/sales/${pendingSale.id}/confirm`, { requestId: crypto.randomUUID(), payments: plan, shipment: shipmentPayload })
-    return run('/sales', { requestId: draftId.current, mode, ...(webOrder ? { orderId: webOrder.id, items: [], discount: '0.00' } : { items: cart.map(line => ({ productId: line.id, quantity: line.quantity, expectedPrice: line.price })), discount, discountReason: discountReason || undefined }), customerName: customer.name || null, customerDocument: customer.document || null, payments: plan, shipment: shipmentPayload })
+    return run('/sales', { requestId: draftId.current, mode, deductStock: !skipStock, ...(webOrder ? { orderId: webOrder.id, items: [], discount: '0.00' } : { items: cart.map(line => ({ productId: line.id, quantity: line.quantity, expectedPrice: line.price })), discount, discountReason: discountReason || undefined }), customerName: customer.name || null, customerDocument: customer.document || null, payments: plan, shipment: shipmentPayload })
   }
   const openPending = sale => {
     if (frozen) return
     if (!confirmDiscardDraft(sale.id)) return
     reset(); setCustomerOpen(true); setPendingSale(sale); setCart(sale.items.map(line => ({ id: line.productId, name: line.name, sku: line.sku, price: String(line.unitPrice), quantity: line.quantity, stock: null })))
     setPayments(sale.payments.map(payment => ({ ...newPayment(payment.method), amount: String(payment.amount), received: String(payment.received), reference: payment.reference || '' })))
-    setCustomer({ name: sale.customerName || '', document: sale.customerDocument || '' }); navigate('/pos')
+    setCustomer({ name: sale.customerName || '', document: sale.customerDocument || '' }); setSkipStock(sale.deductStock === false); navigate('/pos')
   }
   const ticket = sale => { try { printPosTicket(sale, company) } catch (error) { notify(error.message, 'error') } }
   const copyShippingCode = async code => {
@@ -442,6 +446,9 @@ function PosWorkspace({ user, token }) {
                   : <button className="pos-primary" onClick={() => openPending(lastSale)}>Abrir para cobrar</button>}
                 <Link to="/pos/ventas" className="pos-secondary">Ver historial</Link>
               </div>
+              {lastSale.deductStock === false && (
+                <p className="mt-3 text-xs font-semibold text-amber-700 dark:text-amber-300">Venta registrada sin descontar stock.</p>
+              )}
               {lastSale.shipment?.code && (
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-emerald-300 bg-emerald-50 p-4 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100">
                   <div className="min-w-0">
@@ -471,7 +478,7 @@ function PosWorkspace({ user, token }) {
                   </button>
                   <span className="text-xs text-slate-500 dark:text-slate-400">Usa la cámara del celular para leer el código de barras.</span>
                 </div>
-                <div className="mt-5 overflow-x-auto"><table className="pos-table"><thead><tr><th>Producto</th><th>Precio</th><th>Cantidad</th><th>Importe</th><th /></tr></thead><tbody>{(webOrder ? webOrder.items.map(line => ({ ...line, id: line.productId, price: String(line.unitPrice), stock: null })) : cart).map(line => <tr key={line.id} className={lastIdentified?.id === line.id ? 'bg-blue-50 dark:bg-blue-950/40' : ''}><td><strong>{line.name}</strong><small className="block font-mono text-xs text-slate-500 dark:text-slate-400">{line.sku}</small><small className="text-slate-500 dark:text-slate-400">{line.stock === null ? webOrder || pendingSale?.orderId ? 'Reservado en pedido web' : 'Se revalidará al cobrar' : `${line.stock} disponibles`}</small></td><td>{sol(line.price)}</td><td><input aria-label={`Cantidad ${line.name}`} type="number" min={1} max={1000000} className="pos-input w-20" disabled={Boolean(webOrder || pendingSale)} value={line.quantity} onChange={e => setCart(current => current.map(row => row.id === line.id ? { ...row, quantity: Math.max(1, Math.min(1000000, Number(e.target.value) || 1)) } : row))} /></td><td className="font-semibold">{sol(amount(safe(line.price) * BigInt(line.quantity)))}</td><td><button type="button" aria-label={`Retirar ${line.name}`} disabled={Boolean(webOrder || pendingSale)} className="pos-icon text-red-500" onClick={() => setCart(current => current.filter(row => row.id !== line.id))}><Trash2 size={16} /></button></td></tr>)}</tbody></table>{!cart.length && !webOrder && <div className="flex flex-col items-center gap-2 py-12 text-center text-slate-400"><Package size={38} strokeWidth={1.2} /><p className="font-semibold">Tu venta empieza con un producto</p><p className="text-xs">Usa el lector o la búsqueda manual.</p></div>}</div>
+                <div className="mt-5 overflow-x-auto"><table className="pos-table"><thead><tr><th>Producto</th><th>Precio</th><th>Cantidad</th><th>Importe</th><th /></tr></thead><tbody>{(webOrder ? webOrder.items.map(line => ({ ...line, id: line.productId, price: String(line.unitPrice), stock: null })) : cart).map(line => <tr key={line.id} className={lastIdentified?.id === line.id ? 'bg-blue-50 dark:bg-blue-950/40' : ''}><td><strong>{line.name}</strong><small className="block font-mono text-xs text-slate-500 dark:text-slate-400">{line.sku}</small><small className="text-slate-500 dark:text-slate-400">{line.stock === null ? (webOrder || pendingSale?.orderId ? 'Reservado en pedido web' : 'Se revalidará al cobrar') : skipStock ? `Stock actual ${line.stock} · no se descontará` : `${line.stock} disponibles`}</small></td><td>{sol(line.price)}</td><td><input aria-label={`Cantidad ${line.name}`} type="number" min={1} max={1000000} className="pos-input w-20" disabled={Boolean(webOrder || pendingSale)} value={line.quantity} onChange={e => setCart(current => current.map(row => row.id === line.id ? { ...row, quantity: Math.max(1, Math.min(1000000, Number(e.target.value) || 1)) } : row))} /></td><td className="font-semibold">{sol(amount(safe(line.price) * BigInt(line.quantity)))}</td><td><button type="button" aria-label={`Retirar ${line.name}`} disabled={Boolean(webOrder || pendingSale)} className="pos-icon text-red-500" onClick={() => setCart(current => current.filter(row => row.id !== line.id))}><Trash2 size={16} /></button></td></tr>)}</tbody></table>{!cart.length && !webOrder && <div className="flex flex-col items-center gap-2 py-12 text-center text-slate-400"><Package size={38} strokeWidth={1.2} /><p className="font-semibold">Tu venta empieza con un producto</p><p className="text-xs">Usa el lector o la búsqueda manual.</p></div>}</div>
                 {!!cart.length && !pendingSale && !webOrder && <button type="button" className="pos-secondary mt-3" onClick={async () => { try { const fresh = await Promise.all(cart.map(line => api.inventory.lookup(line.sku, token))); setCart(current => current.map(line => { const product = fresh.find(row => row.id === line.id); return { ...line, price: String(product.price), stock: product.stock } })); notify('Precios y existencias actualizados. Revisa el total y los pagos.') } catch (error) { notify(error.message, 'error') } }}><RefreshCw size={14} /> Actualizar precios y stock</button>}
               </Panel>
               <details className="pos-panel" open={customerOpen} onToggle={e=>setCustomerOpen(e.currentTarget.open)}><summary className="cursor-pointer font-semibold">Cliente o pedido por referencia</summary><p className="my-3 text-sm text-slate-500 dark:text-slate-400">Consumidor final no requiere datos. Completa estos campos solo si necesitas identificar al cliente o cargar una referencia.</p><div className="grid gap-3 sm:grid-cols-2"><label className="pos-label">Nombre (opcional)<input className="pos-input" value={customer.name} maxLength={120} disabled={Boolean(webOrder || pendingSale)} onChange={e => setCustomer(current => ({ ...current, name: e.target.value }))} placeholder="Consumidor final" /></label><label className="pos-label">Documento (opcional)<input className="pos-input" value={customer.document} maxLength={120} disabled={Boolean(webOrder || pendingSale)} onChange={e => setCustomer(current => ({ ...current, document: e.target.value }))} /></label></div><div className="mt-4 flex flex-wrap gap-2"><input aria-label="ID de pedido web" className="pos-input min-w-0 flex-1" value={webId} onChange={e => setWebId(e.target.value)} placeholder="ID de pedido web existente" /><button type="button" onClick={loadWeb} disabled={!webId.trim()} className="pos-secondary">Cargar pedido</button></div>{webOrder && <p className="mt-2 text-xs text-blue-600 dark:text-blue-400">Pedido {webOrder.id}: stock ya reservado. Este cobro no vuelve a descontarlo.</p>}</details>
@@ -512,12 +519,18 @@ function PosWorkspace({ user, token }) {
             </div>
             <Panel id="pos-checkout" title="Cobro" subtitle={pendingSale ? `Pendiente ${pendingSale.id}` : 'Revisión y confirmación de pagos'} className="pos-checkout h-fit">
               <div className="mb-4 space-y-2 border-b border-slate-200 pb-4 dark:border-slate-700"><p className="flex justify-between text-sm text-slate-500 dark:text-slate-400"><span>Subtotal</span><span>{sol(pendingSale?.subtotal || webOrder?.total || amount(subtotal))}</span></p>{isAdmin && !webOrder && !pendingSale && <details className="workspace-disclosure"><summary>Descuento autorizado{safe(discount) > 0n ? ` · ${sol(discount)}` : " (opcional)"}</summary><div className="grid grid-cols-2 gap-2"><label className="pos-label">Descuento S/<input aria-label="Descuento autorizado" className="pos-input" value={discount} onChange={e => setDiscount(e.target.value)} inputMode="decimal" /></label><label className="pos-label">Motivo del descuento<input className="pos-input" value={discountReason} onChange={e => setDiscountReason(e.target.value)} maxLength={240} /></label></div></details>}<p className="flex items-center justify-between pt-2"><span className="font-semibold">Total a cobrar</span><strong data-testid="pos-total" className="text-3xl tracking-tight">{sol(amount(total))}</strong></p></div>
+              {!testMode && !webOrder && !pendingSale?.orderId && (
+                <label className={`mb-4 flex items-start gap-2 rounded-xl border p-3 text-sm ${skipStock ? 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100' : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'}`}>
+                  <input type="checkbox" checked={skipStock} disabled={Boolean(pendingSale)} onChange={e => setSkipStock(e.target.checked)} className="mt-1 h-4 w-4" />
+                  <span><strong className="block">Venta sin descontar stock</strong><small className="block text-xs opacity-80">Guarda la venta y aparece en reportes, pero no modifica las existencias.</small></span>
+                </label>
+              )}
               <div className="pos-payment-scroll"><PaymentEditor rows={payments} setRows={setPayments} config={config} total={total} />
               <p className="my-4 flex justify-between border-t border-slate-200 pt-3 text-sm dark:border-slate-700"><span>Asignado a pagos</span><strong>{sol(amount(paid))}</strong></p>
               </div><div className="pos-checkout-actions"><button type="button" onClick={() => sell('CONFIRM')} disabled={!ready} className="pos-primary w-full py-3.5"><CheckCircle2 size={18} /> Confirmar venta y cobro</button>
               <p role="status" className={`mt-2 text-center text-xs font-medium ${ready ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400'}`}>{saleHint}</p>
               {!pendingSale && !testMode && <button type="button" disabled={!connected || frozen || scanning > 0 || (!cart.length && !webOrder) || shipping.enabled} title={shipping.enabled ? 'El envío por agencia se genera al confirmar el cobro' : undefined} onClick={() => sell('PENDING')} className="pos-secondary mt-2 w-full">Guardar pago pendiente</button>}
-              <p className="mt-3 text-center text-[11px] leading-5 text-slate-400">{testMode ? 'Modo prueba: no se descuenta stock ni se guarda la venta.' : 'Comprobante interno · sin emisión fiscal SUNAT.'}<br />El servidor verifica precios y stock al confirmar.</p>
+              <p className="mt-3 text-center text-[11px] leading-5 text-slate-400">{testMode ? 'Modo prueba: no se descuenta stock ni se guarda la venta.' : 'Comprobante interno · sin emisión fiscal SUNAT.'}<br />{skipStock ? 'La venta se registrará sin descontar stock.' : 'El servidor verifica precios y stock al confirmar.'}</p>
               </div>
             </Panel>
           </fieldset>

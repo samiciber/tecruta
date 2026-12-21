@@ -350,3 +350,40 @@ test('Venta con Envío agencia genera la clave y revierte todo si el envío fall
   assert.equal((await call('/courier-companies', { user: rt.cashier })).status, 200)
   assert.equal((await call('/courier-companies', { user: rt.warehouse })).status, 403)
 })
+
+test('Venta sin descontar stock se guarda en reportes sin mover inventario', async () => {
+  const a = await actor(), p = await product(0)
+  const total = (Number(p.price) * 2).toFixed(2)
+  const body = input(p, a.session, {
+    deductStock: false,
+    items: [{ productId: p.id, quantity: 2, expectedPrice: String(p.price) }],
+    payments: [{ method: 'cashOnDelivery', amount: total, received: total, verified: true }],
+  })
+  const sale = await svc.createSale(rt.db, a.user, body)
+  assert.equal(sale.status, 'CONFIRMED')
+  assert.equal(sale.deductStock, false)
+  assert.equal(await stock(p.id), 0)
+  assert.equal(await rt.db.inventoryMovement.count({ where: { productId: p.id, type: 'POS_SALE' } }), 0)
+  const report = await call('/reports?type=sales', { user: rt.admin })
+  const reportRow = report.data.rows.find(row => row.id === sale.id)
+  assert.equal(reportRow.descuentaStock, 'No')
+
+  const pending = await svc.createSale(rt.db, a.user, input(p, a.session, {
+    mode: 'PENDING', deductStock: false,
+    items: [{ productId: p.id, quantity: 1, expectedPrice: String(p.price) }], payments: [],
+  }))
+  assert.equal(pending.deductStock, false)
+  const confirmed = await svc.confirmSale(rt.db, a.user, pending.id, schemas.confirmSaleSchema.parse({
+    requestId: key(), sessionId: a.session.id,
+    payments: [{ method: 'cashOnDelivery', amount: String(p.price), verified: true }],
+  }))
+  assert.equal(confirmed.status, 'CONFIRMED'); assert.equal(confirmed.deductStock, false)
+  assert.equal(await stock(p.id), 0)
+
+  const refunded = await svc.refundSale(rt.db, rt.admin, sale.id, refundBody(sale, {
+    kind: 'VOID', items: [{ saleItemId: sale.items[0].id, quantity: 2, restock: true }],
+  }))
+  assert.equal(refunded.status, 'VOIDED')
+  assert.equal(await stock(p.id), 0)
+  assert.equal(await rt.db.inventoryMovement.count({ where: { productId: p.id, type: { in: ['POS_RETURN', 'DAMAGE'] } } }), 0)
+})

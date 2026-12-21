@@ -12,6 +12,7 @@ const REPORT_LABELS = {
   openedAt: 'Apertura (Lima)', closedAt: 'Cierre (Lima)', opening: 'Inicial', expected: 'Esperado',
   counted: 'Contado', difference: 'Diferencia', note: 'Observación',
   envioAgencia: 'Envío agencia', departamento: 'Departamento', provincia: 'Provincia', distrito: 'Distrito',
+  descuentaStock: 'Descuenta stock',
 }
 const REPORT_SHEETS = { sales: 'Ventas', payments: 'Pagos', products: 'Productos', refunds: 'Devoluciones', cash: 'Cajas', 'low-stock': 'Stock bajo' }
 const NUMERIC_COLUMNS = new Set(['subtotal', 'discount', 'total', 'refunded', 'net', 'amount', 'received', 'change', 'gross', 'opening', 'expected', 'counted', 'difference', 'quantity', 'returned', 'stock', 'historicalCost', 'profit'])
@@ -78,7 +79,7 @@ export async function posReport(db, user, filters) {
           const department = row.shipment?.department || (destination.length >= 3 ? destination[0] : null)
           const province = row.shipment?.province || (destination.length >= 3 ? destination[1] : null)
           const district = row.shipment?.district || (destination.length >= 3 ? destination[2] : null)
-          return { id: row.id, userId: row.userId, orderId: row.orderId, fecha: row.confirmedAt, status: row.status, customer: row.customerName || 'Consumidor final', subtotal: String(row.subtotal), discount: String(row.discount), total: String(row.total), refunded: amount(refunded), net: amount(value(row.total) - refunded), approvedById: row.approvedById, historicalCost: null, profit: null, envioAgencia: row.shipment?.companyName || null, departamento: department, provincia: province, distrito: district }
+          return { id: row.id, userId: row.userId, orderId: row.orderId, fecha: row.confirmedAt, status: row.status, customer: row.customerName || 'Consumidor final', subtotal: String(row.subtotal), discount: String(row.discount), total: String(row.total), refunded: amount(refunded), net: amount(value(row.total) - refunded), approvedById: row.approvedById, historicalCost: null, profit: null, envioAgencia: row.shipment?.companyName || null, departamento: department, provincia: province, distrito: district, descuentaStock: row.deductStock === false ? 'No' : 'Sí' }
         })
   }
   if (rows.length > 10000) throw new InventoryError(422, 'Reduce los filtros: el reporte supera 10 000 registros.')

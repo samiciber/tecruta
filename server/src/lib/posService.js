@@ -161,8 +161,10 @@ async function confirm(tx, user, sale, input) {
       await tx.$queryRaw`SELECT id FROM products WHERE id = ${line.productId} FOR UPDATE`
       const product = await tx.product.findUnique({ where: { id: line.productId } })
       if (!product || money(product.price) !== money(line.unitPrice)) fail(409, `El precio de ${line.name} cambió. Revisa y actualiza la venta.`)
-      await recordConfirmedMovement(tx, { productId: line.productId, type: 'POS_SALE', direction: 'OUT', quantity: line.quantity,
-        reason: 'Venta presencial', reference: sale.id, createdById: user.id, sourceKey: `pos-sale:${sale.id}:${line.productId}` })
+      if (sale.deductStock) {
+        await recordConfirmedMovement(tx, { productId: line.productId, type: 'POS_SALE', direction: 'OUT', quantity: line.quantity,
+          reason: 'Venta presencial', reference: sale.id, createdById: user.id, sourceKey: `pos-sale:${sale.id}:${line.productId}` })
+      }
     }
   }
   const plan = await paymentPlan(tx, input.payments, money(sale.total), true)
@@ -186,6 +188,7 @@ export function createSale(db, user, input) {
     await lockOrder(tx, input.orderId)
     if (input.sessionId) await resolveCashSession(tx, user, input.sessionId)
     if (input.mode === 'PENDING' && input.shipment) fail(400, 'El envío por agencia se genera al confirmar el cobro.')
+    const deductStock = input.orderId ? true : input.deductStock !== false
     let lines, customerName = input.customerName?.trim() || null, customerDocument = input.customerDocument?.trim() || null
     let subtotal = 0n, discount = money(input.discount)
     if (customerDocument && !customerName) fail(400, 'Indica el nombre del cliente identificado.')
@@ -209,7 +212,7 @@ export function createSale(db, user, input) {
         // Orden fijo y bloqueo antes de leer precios, stock y crear las FK.
         await tx.$queryRaw`SELECT id FROM products WHERE id = ${item.productId} FOR UPDATE`
         const product = await tx.product.findUnique({ where: { id: item.productId } })
-        if (!product || product.stock < item.quantity) fail(409, 'Un producto no tiene existencias suficientes.')
+        if (!product || (deductStock && product.stock < item.quantity)) fail(409, 'Un producto no tiene existencias suficientes.')
         if (money(product.price) !== money(item.expectedPrice)) fail(409, 'Un precio cambió. Actualiza los productos antes de confirmar.')
         const gross = money(product.price) * BigInt(item.quantity)
         lines.push({ productId: product.id, name: product.name, sku: product.sku, quantity: item.quantity, unitPrice: String(product.price), gross })
@@ -228,7 +231,7 @@ export function createSale(db, user, input) {
       const { gross, ...fields } = line
       return { ...fields, lineTotal: amount(gross - allocation) }
     })
-    const sale = await tx.posSale.create({ data: { orderId: input.orderId ?? null, userId: user.id, customerName, customerDocument,
+    const sale = await tx.posSale.create({ data: { orderId: input.orderId ?? null, userId: user.id, deductStock, customerName, customerDocument,
       subtotal: amount(subtotal), discount: amount(discount), total: amount(total), discountReason: discount ? input.discountReason : null,
       approvedById: discount ? user.id : null, items: { create: items }, payments: { create: plan } }, include: saleInclude })
     return input.mode === 'CONFIRM' ? confirm(tx, user, sale, input) : sale
@@ -274,12 +277,14 @@ export function refundSale(db, user, id, input) {
     if (money(input.expectedAmount) !== total) fail(409, 'El importe de devolución cambió. Recarga la venta antes de reembolsar.')
     const refund = await tx.posRefund.create({ data: { saleId: id, userId: user.id, sessionId: session.id, kind: input.kind, method: input.method, reference: input.reference || null, reason: input.reason, amount: amount(total), items: { create: items } } })
     if (input.method === cashMethod && total) await cashEntry(tx, session, user, -total, 'REFUND', input.reason, `pos-refund:${refund.id}`, sale.id, { allowNegative: automatic })
-    for (const item of [...items].sort((a, b) => sale.items.find(line => line.id === a.saleItemId).productId.localeCompare(sale.items.find(line => line.id === b.saleItemId).productId))) {
-      const line = sale.items.find(row => row.id === item.saleItemId)
-      await recordConfirmedMovement(tx, { productId: line.productId, type: 'POS_RETURN', direction: 'IN', quantity: item.quantity,
-        reason: input.reason, reference: `venta:${sale.id};devolucion:${refund.id}`, createdById: user.id, sourceKey: `pos-return:${refund.id}:${line.id}` })
-      if (!item.restock) await recordConfirmedMovement(tx, { productId: line.productId, type: 'DAMAGE', direction: 'OUT', quantity: item.quantity,
-        reason: `Devolución no vendible: ${input.reason}`, reference: refund.id, createdById: user.id, sourceKey: `pos-return-damage:${refund.id}:${line.id}` })
+    if (sale.deductStock) {
+      for (const item of [...items].sort((a, b) => sale.items.find(line => line.id === a.saleItemId).productId.localeCompare(sale.items.find(line => line.id === b.saleItemId).productId))) {
+        const line = sale.items.find(row => row.id === item.saleItemId)
+        await recordConfirmedMovement(tx, { productId: line.productId, type: 'POS_RETURN', direction: 'IN', quantity: item.quantity,
+          reason: input.reason, reference: `venta:${sale.id};devolucion:${refund.id}`, createdById: user.id, sourceKey: `pos-return:${refund.id}:${line.id}` })
+        if (!item.restock) await recordConfirmedMovement(tx, { productId: line.productId, type: 'DAMAGE', direction: 'OUT', quantity: item.quantity,
+          reason: `Devolución no vendible: ${input.reason}`, reference: refund.id, createdById: user.id, sourceKey: `pos-return-damage:${refund.id}:${line.id}` })
+      }
     }
     const complete = sale.items.every(line => line.returns.reduce((sum, row) => sum + row.quantity, 0) + (items.find(row => row.saleItemId === line.id)?.quantity ?? 0) === line.quantity)
     if (complete) {

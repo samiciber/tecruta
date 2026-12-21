@@ -11,6 +11,7 @@ export const paymentSchema = z.strictObject({
 })
 export const saleSchema = z.strictObject({
   ...key, sessionId: id.optional(), orderId: id.optional(), mode: z.enum(['PENDING', 'CONFIRM']),
+  deductStock: z.boolean().default(true),
   customerName: optionalText, customerDocument: optionalText,
   discount: money.default('0.00'), discountReason: text.optional(),
   items: z.array(z.strictObject({ productId: id, quantity: z.number().int().min(1).max(1000000), expectedPrice: money })).max(100).default([]),
