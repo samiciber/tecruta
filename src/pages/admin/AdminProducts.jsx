@@ -336,8 +336,18 @@ export default function AdminProducts() {
       .then((rows) => {
         if (active) setLastMovements(Object.fromEntries(rows.map((row) => [row.productId, row])))
       })
-      .catch(() => {
-        if (active) setLastMovements({})
+      .catch(async () => {
+        try {
+          const ids = visibleIdsKey.split(',')
+          const rows = await Promise.all(ids.map(async (productId) => {
+            const result = await api.inventory.listMovements({ productId, page: 1, pageSize: 1 }, token)
+            const row = Array.isArray(result) ? result[0] : result.rows?.[0]
+            return row ? [productId, row] : null
+          }))
+          if (active) setLastMovements(Object.fromEntries(rows.filter(Boolean)))
+        } catch {
+          if (active) setLastMovements({})
+        }
       })
     return () => { active = false }
   }, [visibleIdsKey, token, movementRefresh])
