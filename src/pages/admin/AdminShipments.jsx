@@ -119,7 +119,7 @@ export default function AdminShipments() {
   const [pending, setPending] = useState([])
   const [delivered, setDelivered] = useState([])
   const [companies, setCompanies] = useState([])
-  const [form, setForm] = useState({ companyId: '', recipientName: '', destination: '', department: '', province: '', district: '', agencyAddress: '' })
+  const [form, setForm] = useState({ companyId: '', recipientName: '', destination: '', agencyAddress: '' })
   const [companyName, setCompanyName] = useState('')
   const [agencyQuery, setAgencyQuery] = useState('')
   const [selectedAgencyId, setSelectedAgencyId] = useState('')
@@ -180,7 +180,7 @@ export default function AdminShipments() {
 
   const patchForm = (field, value) => setForm((current) => ({ ...current, [field]: value }))
   const changeCompany = (companyId) => {
-    setForm((current) => ({ ...current, companyId, department: '', province: '', district: '' }))
+    setForm((current) => ({ ...current, companyId }))
     setSelectedAgencyId('')
     setAgencyQuery('')
   }
@@ -191,9 +191,6 @@ export default function AdminShipments() {
     setForm((current) => ({
       ...current,
       destination: `${agency.department} / ${agency.province} / ${agency.district} — ${agency.name}`,
-      department: agency.department,
-      province: agency.province,
-      district: agency.district,
       agencyAddress: agency.address,
     }))
   }
@@ -244,10 +241,27 @@ export default function AdminShipments() {
     }
     setBusy(true)
     try {
-      const created = await api.admin.createShipment(form, token)
+      const selectedAgency = SHALOM_AGENCIES.find((agency) => String(agency.id) === String(selectedAgencyId))
+      const basePayload = {
+        companyId: form.companyId,
+        recipientName: form.recipientName,
+        destination: form.destination,
+        agencyAddress: form.agencyAddress || null,
+      }
+      const payload = selectedAgency
+        ? { ...basePayload, department: selectedAgency.department, province: selectedAgency.province, district: selectedAgency.district }
+        : basePayload
+      let created
+      try {
+        created = await api.admin.createShipment(payload, token)
+      } catch (error) {
+        // Compatibilidad temporal con una API anterior que aún no conoce ubigeo.
+        if (!selectedAgency || !/department|province|district|Llaves desconocidas/i.test(error.message || '')) throw error
+        created = await api.admin.createShipment(basePayload, token)
+      }
       setPending((current) => [created, ...current])
       setRevealed((current) => new Set(current).add(created.id))
-      setForm((current) => ({ ...current, recipientName: '', destination: '', department: '', province: '', district: '', agencyAddress: '' }))
+      setForm((current) => ({ ...current, recipientName: '', destination: '', agencyAddress: '' }))
       setSelectedAgencyId('')
       setAgencyQuery('')
       toast?.showToast(`Envío registrado. Clave ${created.code} generada.`, 'success')
