@@ -6,7 +6,7 @@ import { useAuth } from '../../hooks/useAuth.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { STORE_ORIGIN } from '../../app/urls.js'
 import ProductForm, { productToFormValues } from './ProductForm.jsx'
-import ProductStockPanel, { stockStatus } from './ProductStockPanel.jsx'
+import ProductStockPanel, { MOVEMENT_TYPE_LABEL, stockStatus } from './ProductStockPanel.jsx'
 
 const PRODUCTS_PER_PAGE = 25
 
@@ -27,7 +27,7 @@ function ProductPagination({ page, pages, total, onChange, position }) {
   </nav>
 }
 
-function ProductRow({ product, categories, token, onSaved, onDeleted }) {
+function ProductRow({ product, categories, token, onSaved, onDeleted, lastMovement }) {
   const toast = useContext(ToastContext)
   const [draft, setDraft] = useState({
     price: product.price,
@@ -194,6 +194,16 @@ function ProductRow({ product, categories, token, onSaved, onDeleted }) {
           >
             {stockOpen ? 'Ocultar stock' : 'Stock / movimiento'}
           </button>
+          {lastMovement ? (
+            <p
+              className={`mt-1 text-[11px] font-semibold ${lastMovement.direction === 'IN' ? 'text-signal-green' : 'text-signal-red'}`}
+              title={`${MOVEMENT_TYPE_LABEL[lastMovement.type] || lastMovement.type}: ${lastMovement.reason}`}
+            >
+              Último: {lastMovement.direction === 'IN' ? '+' : '−'}{lastMovement.quantity} · {MOVEMENT_TYPE_LABEL[lastMovement.type] || lastMovement.type}
+            </p>
+          ) : (
+            <p className="mt-1 text-[11px] text-ink-soft/60 dark:text-paper/40">Sin movimientos</p>
+          )}
         </td>
         <td className="py-2.5 pr-3 text-center">
           <input type="checkbox" checked={draft.featured} onChange={set('featured')} className="h-4 w-4 rounded border-paper-line text-route dark:border-night-line" />
@@ -273,6 +283,8 @@ export default function AdminProducts() {
   const toast = useContext(ToastContext)
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])
+  const [lastMovements, setLastMovements] = useState({})
+  const [movementRefresh, setMovementRefresh] = useState(0)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useWorkspacePreference('products-search', new URLSearchParams(location.search).get('buscar') || '')
   useEffect(() => { const requested = new URLSearchParams(window.location.search).get('buscar'); if (requested !== null) setSearch(requested) }, [])
@@ -310,8 +322,25 @@ export default function AdminProducts() {
   const currentPage = Math.min(page, pages)
   const start = (currentPage - 1) * PRODUCTS_PER_PAGE
   const visibleProducts = filtered.slice(start, start + PRODUCTS_PER_PAGE)
+  const visibleIdsKey = visibleProducts.map((product) => product.id).join(',')
   useEffect(() => { setPage(1) }, [search])
   useEffect(() => { if (page > pages) setPage(pages) }, [page, pages])
+  useEffect(() => {
+    if (!visibleIdsKey) {
+      setLastMovements({})
+      return undefined
+    }
+    let active = true
+    api.inventory
+      .lastMovements(visibleIdsKey.split(','), token)
+      .then((rows) => {
+        if (active) setLastMovements(Object.fromEntries(rows.map((row) => [row.productId, row])))
+      })
+      .catch(() => {
+        if (active) setLastMovements({})
+      })
+    return () => { active = false }
+  }, [visibleIdsKey, token, movementRefresh])
   const changePage = next => {
     if (next === currentPage) return
     if (listRef.current?.querySelector('[data-unsaved="true"]') && !window.confirm('Hay cambios sin guardar o un editor abierto. Al cambiar de página se descartarán sus cambios pendientes. ¿Continuar?')) return
@@ -324,6 +353,7 @@ export default function AdminProducts() {
 
   const handleSaved = (updated) => {
     setProducts((list) => list.map((p) => (p.id === updated.id ? updated : p)))
+    setMovementRefresh((value) => value + 1)
   }
   const handleDeleted = (id) => {
     setProducts((list) => list.filter((p) => p.id !== id))
@@ -402,6 +432,7 @@ export default function AdminProducts() {
                 token={token}
                 onSaved={handleSaved}
                 onDeleted={handleDeleted}
+                lastMovement={lastMovements[product.id]}
               />
             ))}
           </tbody>

@@ -76,6 +76,17 @@ inventoryRouter.get('/products', canReadInventory, asyncHandler(async (req, res)
   res.json({ rows: rows.map(row => ({ ...row, price: Number(row.price) })), total, page, pageSize })
 }))
 
+inventoryRouter.get('/last-movements', canReadInventory, asyncHandler(async (req, res) => {
+  const ids = typeof req.query.ids === 'string' ? [...new Set(req.query.ids.split(',').filter(Boolean))] : []
+  if (!ids.length || ids.length > 50 || ids.some(id => id.length > 60)) return res.status(400).json({ error: 'Selecciona entre 1 y 50 productos.' })
+  const rows = await Promise.all(ids.map(productId => prisma.inventoryMovement.findFirst({
+    where: { productId, status: 'CONFIRMED' },
+    orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }],
+    select: { id: true, productId: true, type: true, direction: true, quantity: true, reason: true, reference: true, occurredAt: true, createdAt: true },
+  })))
+  res.json(rows.filter(Boolean))
+}))
+
 inventoryRouter.get('/lookup', canReadInventory, asyncHandler(async (req, res) => {
   const parsed = inventoryLookupSchema.safeParse(req.query)
   if (!parsed.success) return res.status(400).json({ error: 'Código de búsqueda inválido.' })

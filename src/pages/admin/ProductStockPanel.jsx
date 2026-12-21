@@ -18,7 +18,7 @@ const TYPES = {
   ],
 }
 
-const TYPE_LABEL = Object.fromEntries([
+export const MOVEMENT_TYPE_LABEL = Object.fromEntries([
   ...TYPES.IN,
   ...TYPES.OUT,
   ['INITIAL_BALANCE', 'Saldo inicial'],
@@ -176,7 +176,7 @@ export default function ProductStockPanel({ product, token, onChanged }) {
                 <li key={movement.id} className="flex items-start justify-between gap-3 py-2 text-sm">
                   <div className="min-w-0">
                     <p className="font-medium text-ink dark:text-paper">
-                      {TYPE_LABEL[movement.type] || movement.type}
+                      {MOVEMENT_TYPE_LABEL[movement.type] || movement.type}
                       {movement.reference ? <span className="font-normal text-ink-soft dark:text-paper/60"> · {movement.reference}</span> : null}
                     </p>
                     <p className="truncate text-xs text-ink-soft dark:text-paper/60">{movement.reason}</p>

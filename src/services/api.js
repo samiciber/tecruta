@@ -169,6 +169,7 @@ export const api = {
       const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value !== undefined && value !== ''))
       return request(`/api/admin/inventory/movements?${query}`, { token })
     },
+    lastMovements: (ids, token) => request(`/api/admin/inventory/last-movements?${new URLSearchParams({ ids: ids.join(',') })}`, { token }),
     exportMovements: async (params = {}, token) => {
       const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value !== undefined && value !== ''))
       const response = await fetch(`${API_URL}/api/admin/inventory/movements/export.csv?${query}`, {
