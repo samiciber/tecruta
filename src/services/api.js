@@ -259,6 +259,7 @@ export const api = {
     resendStaffActivation: (id, token) => request(`/api/admin/staff/${encodeURIComponent(id)}/activation`, { method: 'POST', token }),
     getShipments: token => request('/api/admin/shipments', { token }),
     createShipment: (body, token) => request('/api/admin/shipments', { method: 'POST', body, token }),
+    updateShipment: (id, body, token) => request(`/api/admin/shipments/${encodeURIComponent(id)}`, { method: 'PATCH', body, token }),
     deliverShipment: (id, token) => request(`/api/admin/shipments/${encodeURIComponent(id)}/deliver`, { method: 'POST', token }),
     getCourierCompanies: token => request('/api/admin/courier-companies', { token }),
     createCourierCompany: (name, token) => request('/api/admin/courier-companies', { method: 'POST', body: { name }, token }),

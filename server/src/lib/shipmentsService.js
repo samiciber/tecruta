@@ -113,6 +113,35 @@ export async function createShipmentRecord(db, user, input, options = {}) {
   return db.$transaction((tx) => createShipmentInTransaction(tx, user, input, options))
 }
 
+const EDITABLE_SHIPMENT_FIELDS = [
+  'recipientName', 'recipientDocument', 'recipientPhone', 'recipientEmail', 'recipientAddress',
+  'isProvince', 'destination', 'department', 'province', 'district', 'agencyAddress',
+]
+
+export async function updateShipmentInTransaction(tx, shipmentId, input, { now = new Date() } = {}) {
+  await cleanupExpiredShipments({ db: tx, now })
+  await tx.$queryRaw`SELECT id FROM shipments WHERE id = ${shipmentId} FOR UPDATE`
+  const shipment = await tx.shipment.findUnique({ where: { id: shipmentId } })
+  if (!shipment) throw httpError(404, 'Envío no encontrado o ya pasó su tiempo de retención.')
+  if (shipment.status !== 'PENDING') throw httpError(409, 'El envío ya fue marcado como entregado y no se puede editar.')
+  const data = {}
+  if (input.companyId !== undefined) {
+    const company = await tx.courierCompany.findUnique({ where: { id: input.companyId } })
+    if (!company) throw httpError(400, 'La empresa de cargo seleccionada ya no existe.')
+    data.companyId = company.id
+    data.companyName = company.name
+  }
+  for (const field of EDITABLE_SHIPMENT_FIELDS) {
+    if (input[field] !== undefined) data[field] = input[field]
+  }
+  if (!Object.keys(data).length) return shipment
+  return tx.shipment.update({ where: { id: shipment.id }, data })
+}
+
+export async function updateShipmentRecord(db, shipmentId, input, options = {}) {
+  return db.$transaction((tx) => updateShipmentInTransaction(tx, shipmentId, input, options))
+}
+
 export async function createCourierCompanyRecord(db, name) {
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`tecruta:courier-company:${name.toLowerCase()}`}, 0))`

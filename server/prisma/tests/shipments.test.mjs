@@ -78,8 +78,42 @@ test('envíos por agencia: empresas, destino único, dirección opcional, clave 
   assert.equal((await request('/api/admin/shipments', { method: 'POST', body: { ...payload, recipientName: '' } })).status, 400)
   assert.equal((await request('/api/admin/shipments', { method: 'POST', body: { ...payload, destination: '' } })).status, 400)
 
-  // La clave no se puede cambiar: no existe endpoint de edición.
-  assert.equal((await request('/api/admin/shipments/' + first.data.id, { method: 'PATCH', body: { code: '0000' } })).status, 404)
+  // El envío pendiente se puede editar; la clave de 4 dígitos permanece inmutable.
+  assert.equal((await request('/api/admin/shipments/' + first.data.id, { method: 'PATCH', user: rt.cashier, body: { destination: 'X' } })).status, 403)
+  assert.equal((await request('/api/admin/shipments/' + first.data.id, { method: 'PATCH', body: { code: '0000' } })).status, 400)
+  assert.equal((await request('/api/admin/shipments/' + first.data.id, { method: 'PATCH', body: { companyId: 'no-existe' } })).status, 400)
+  assert.equal((await request('/api/admin/shipments/' + first.data.id, { method: 'PATCH', body: { recipientName: '' } })).status, 400)
+  const edited = await request('/api/admin/shipments/' + first.data.id, { method: 'PATCH', body: {
+    recipientName: 'María López Actualizada',
+    recipientDocument: '87654321',
+    recipientPhone: '988888888',
+    recipientAddress: 'Av. Nueva 456',
+    recipientEmail: 'nueva@example.test',
+    isProvince: false,
+    destination: 'LIMA / LIMA / MIRAFLORES',
+    department: 'Lima', province: 'Lima', district: 'Miraflores',
+    agencyAddress: 'Agencia Miraflores',
+  } })
+  assert.equal(edited.status, 200)
+  assert.equal(edited.data.code, first.data.code)
+  assert.equal(edited.data.companyId, company.data.id)
+  assert.equal(edited.data.companyName, 'Shalom')
+  assert.equal(edited.data.recipientName, 'María López Actualizada')
+  assert.equal(edited.data.recipientDocument, '87654321')
+  assert.equal(edited.data.recipientPhone, '988888888')
+  assert.equal(edited.data.recipientAddress, 'Av. Nueva 456')
+  assert.equal(edited.data.recipientEmail, 'nueva@example.test')
+  assert.equal(edited.data.isProvince, false)
+  assert.equal(edited.data.destination, 'LIMA / LIMA / MIRAFLORES')
+  assert.equal(edited.data.department, 'Lima')
+  assert.equal(edited.data.province, 'Lima')
+  assert.equal(edited.data.district, 'Miraflores')
+  assert.equal(edited.data.agencyAddress, 'Agencia Miraflores')
+  const stored = await rt.db.shipment.findUnique({ where: { id: first.data.id } })
+  assert.equal(stored.recipientName, 'María López Actualizada')
+  assert.equal(stored.province, 'Lima')
+  assert.equal(stored.code, first.data.code)
+  assert.equal((await request('/api/admin/shipments/no-existe', { method: 'PATCH', body: { destination: 'X' } })).status, 404)
   const list = await request('/api/admin/shipments')
   assert.equal(list.status, 200)
   assert.equal(list.data.retentionMinutes, 60)
@@ -93,6 +127,7 @@ test('envíos por agencia: empresas, destino único, dirección opcional, clave 
   const repeated = await request('/api/admin/shipments/' + first.data.id + '/deliver', { method: 'POST' })
   assert.equal(repeated.status, 200)
   assert.equal(repeated.data.deliveredAt, delivered.data.deliveredAt)
+  assert.equal((await request('/api/admin/shipments/' + first.data.id, { method: 'PATCH', body: { destination: 'No permitido' } })).status, 409)
 
   await rt.db.shipment.update({ where: { id: first.data.id }, data: { deliveredAt: new Date(Date.now() - 61 * 60 * 1000) } })
   const afterExpiry = await request('/api/admin/shipments')

@@ -5,7 +5,7 @@ import { createAuthMiddleware, requireRole } from '../middleware/auth.js'
 import { asyncHandler } from '../middleware/errorHandler.js'
 import { validate } from '../middleware/validate.js'
 import { httpError } from '../lib/prismaErrors.js'
-import { companySchema, shipmentSchema } from '../lib/shipmentValidation.js'
+import { companySchema, shipmentSchema, shipmentUpdateSchema } from '../lib/shipmentValidation.js'
 import {
   SHIPMENT_RETENTION_MS,
   cleanupExpiredShipments,
@@ -13,6 +13,7 @@ import {
   createShipmentRecord,
   serializeCompany,
   serializeShipment,
+  updateShipmentRecord,
 } from '../lib/shipmentsService.js'
 
 export { cleanupExpiredShipments } from '../lib/shipmentsService.js'
@@ -64,6 +65,11 @@ export function createShipmentRouters({ db = prisma, now = () => new Date(), ran
   shipments.post('/', validate(shipmentSchema), asyncHandler(async (req, res) => {
     const created = await createShipmentRecord(db, req.user, req.body, { now: now(), randomCode })
     res.status(201).json(serializeShipment(created))
+  }))
+
+  shipments.patch('/:id', validate(shipmentUpdateSchema), asyncHandler(async (req, res) => {
+    const updated = await updateShipmentRecord(db, req.params.id, req.body, { now: now() })
+    res.json(serializeShipment(updated))
   }))
 
   shipments.post('/:id/deliver', asyncHandler(async (req, res) => {

@@ -424,6 +424,25 @@ test('Cliente por DNI: si existe jala sus datos para venta, envío y reporte; si
   assert.equal(reportRow.provincia, 'Arequipa')
   assert.equal(reportRow.distrito, 'Yanahuara')
 
+  const editedResponse = await fetch(base + '/api/admin/shipments/' + sale.shipment.id, {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer ' + rt.auth(rt.admin), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ recipientPhone: '900111222', province: 'Camaná', district: 'Camaná', destination: 'Arequipa / Camaná / Camaná', agencyAddress: 'Agencia Camaná' }),
+  })
+  assert.equal(editedResponse.status, 200)
+  const editedShipment = await editedResponse.json()
+  assert.equal(editedShipment.saleId, sale.id)
+  assert.equal(editedShipment.customerId, created.data.id)
+  assert.equal(editedShipment.code, sale.shipment.code)
+  assert.equal(editedShipment.province, 'Camaná')
+  assert.equal(editedShipment.district, 'Camaná')
+  assert.equal(editedShipment.recipientPhone, '900111222')
+  const editedReport = await call('/reports?type=sales', { user: rt.admin })
+  const editedRow = editedReport.data.rows.find(row => row.id === sale.id)
+  assert.equal(editedRow.provincia, 'Camaná')
+  assert.equal(editedRow.distrito, 'Camaná')
+  assert.equal(editedRow.telefono, '900111222')
+
   const salesBefore = await rt.db.posSale.count(), shipmentsBefore = await rt.db.shipment.count()
   await assert.rejects(svc.createSale(rt.db, a.user, input(p, a.session, { customerId: 'no-existe' })), { status: 400 })
   await assert.rejects(svc.createSale(rt.db, a.user, input(p, a.session, { shipment: { ...shipment, customerId: 'no-existe' } })), { status: 400 })

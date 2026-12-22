@@ -1,10 +1,11 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { Copy, KeyRound, PackagePlus, RefreshCw, Search, Trash2, Truck } from 'lucide-react'
+import { Copy, KeyRound, PackagePlus, Pencil, RefreshCw, Search, Trash2, Truck } from 'lucide-react'
 import { api } from '../../services/api.js'
 import { useAuth } from '../../hooks/useAuth.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { EmptyRow, Field, SectionHeader } from '../../components/admin/adminUi.jsx'
 import { SHALOM_AGENCIES } from '../../data/shalomAgencies.js'
+import UbigeoSelector from '../../components/checkout/UbigeoSelector.jsx'
 import { documentConsultLabel, externalLookupFailureMessage, externalLookupSuccessMessage } from '../../utils/documentLookupFeedback.js'
 
 const isShalomCompany = (name) => /shalom/i.test(name || '')
@@ -82,7 +83,7 @@ function ShipmentCode({ shipment, revealed, onReveal = () => {}, onCopy }) {
   )
 }
 
-function ShipmentRow({ shipment, deliveredRow = false, revealed, onReveal, onCopy, onDeliver, deliveringId }) {
+function ShipmentRow({ shipment, deliveredRow = false, revealed, onReveal, onCopy, onDeliver, onEdit = () => {}, deliveringId }) {
   return (
     <tr className="border-b border-paper-line last:border-0 dark:border-night-line">
       <td className="px-4 py-3 text-sm font-medium text-ink dark:text-paper">{shipment.companyName}</td>
@@ -100,15 +101,26 @@ function ShipmentRow({ shipment, deliveredRow = false, revealed, onReveal, onCop
         </>
       ) : (
         <td className="px-4 py-3">
-          <button
-            type="button"
-            disabled={deliveringId === shipment.id}
-            onClick={() => onDeliver(shipment)}
-            aria-label={`Marcar entregado el envío de ${shipment.recipientName}`}
-            className="btn-primary px-3 py-1.5 text-xs"
-          >
-            {deliveringId === shipment.id ? 'Guardando…' : 'Marcar entregado'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={deliveringId === shipment.id}
+              onClick={() => onEdit(shipment)}
+              aria-label={`Editar envío de ${shipment.recipientName}`}
+              className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-xs"
+            >
+              <Pencil size={13} /> Editar
+            </button>
+            <button
+              type="button"
+              disabled={deliveringId === shipment.id}
+              onClick={() => onDeliver(shipment)}
+              aria-label={`Marcar entregado el envío de ${shipment.recipientName}`}
+              className="btn-primary px-3 py-1.5 text-xs"
+            >
+              {deliveringId === shipment.id ? 'Guardando…' : 'Marcar entregado'}
+            </button>
+          </div>
         </td>
       )}
     </tr>
@@ -136,6 +148,10 @@ export default function AdminShipments() {
   const [companiesOpen, setCompaniesOpen] = useState(false)
   const [deliveringId, setDeliveringId] = useState(null)
   const [revealed, setRevealed] = useState(() => new Set())
+  const [editing, setEditing] = useState(null)
+  const [editForm, setEditForm] = useState(null)
+  const [editBusy, setEditBusy] = useState(false)
+  const [editError, setEditError] = useState('')
 
   const selectedCompany = companies.find((company) => company.id === form.companyId)
   const isShalom = isShalomCompany(selectedCompany?.name)
@@ -387,11 +403,100 @@ export default function AdminShipments() {
       const updated = await api.admin.deliverShipment(shipment.id, token)
       setPending((current) => current.filter((row) => row.id !== shipment.id))
       setDelivered((current) => [updated, ...current].sort((a, b) => new Date(b.deliveredAt) - new Date(a.deliveredAt)))
+      if (editing?.id === shipment.id) {
+        setEditing(null)
+        setEditForm(null)
+        setEditError('')
+      }
       toast?.showToast('Envío marcado como entregado. Se eliminará en 60 minutos.', 'success')
     } catch (err) {
       toast?.showToast(err.message, 'error')
     } finally {
       setDeliveringId(null)
+    }
+  }
+
+  const startEdit = (shipment) => {
+    setEditing(shipment)
+    setEditError('')
+    setEditForm({
+      companyId: companies.some((company) => company.id === shipment.companyId) ? shipment.companyId : '',
+      recipientName: shipment.recipientName || '',
+      recipientDocument: shipment.recipientDocument || '',
+      recipientPhone: shipment.recipientPhone || '',
+      recipientAddress: shipment.recipientAddress || '',
+      recipientEmail: shipment.recipientEmail || '',
+      isProvince: shipment.isProvince !== false,
+      department: shipment.department || '',
+      province: shipment.province || '',
+      district: shipment.district || '',
+      destination: shipment.destination || '',
+      agencyAddress: shipment.agencyAddress || '',
+    })
+    window.setTimeout(() => document.getElementById('editar-envio')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+  }
+
+  const patchEdit = (field, value) => setEditForm((current) => ({ ...current, [field]: value }))
+
+  const changeEditUbigeo = (ubigeo) => {
+    setEditForm((current) => {
+      const previousAuto = [current.department, current.province, current.district].filter(Boolean).join(' / ')
+      const nextAuto = [ubigeo.departamento, ubigeo.provincia, ubigeo.distrito].filter(Boolean).join(' / ')
+      const hasCustomDestination = current.destination.trim() && current.destination.trim() !== previousAuto
+      return {
+        ...current,
+        department: ubigeo.departamento || '',
+        province: ubigeo.provincia || '',
+        district: ubigeo.distrito || '',
+        destination: hasCustomDestination ? current.destination : nextAuto,
+      }
+    })
+  }
+
+  const cancelEdit = () => {
+    setEditing(null)
+    setEditForm(null)
+    setEditError('')
+  }
+
+  const saveEdit = async (event) => {
+    event.preventDefault()
+    if (!editing || !editForm || editBusy) return
+    if (!editForm.recipientName.trim()) {
+      toast?.showToast('Ingresa el nombre de quien recibe.', 'error')
+      return
+    }
+    if (!editForm.destination.trim()) {
+      toast?.showToast('Ingresa el destino.', 'error')
+      return
+    }
+    setEditBusy(true)
+    setEditError('')
+    try {
+      const payload = {
+        recipientName: editForm.recipientName.trim(),
+        recipientDocument: editForm.recipientDocument.trim() || null,
+        recipientPhone: editForm.recipientPhone.trim() || null,
+        recipientAddress: editForm.recipientAddress.trim() || null,
+        recipientEmail: editForm.recipientEmail.trim() || null,
+        isProvince: editForm.isProvince,
+        department: editForm.department || null,
+        province: editForm.province || null,
+        district: editForm.district || null,
+        destination: editForm.destination.trim(),
+        agencyAddress: editForm.agencyAddress.trim() || null,
+      }
+      if (editForm.companyId) payload.companyId = editForm.companyId
+      const updated = await api.admin.updateShipment(editing.id, payload, token)
+      setPending((current) => current.map((row) => (row.id === updated.id ? updated : row)))
+      setEditing(null)
+      setEditForm(null)
+      toast?.showToast('Envío actualizado y guardado en la base de datos.', 'success')
+    } catch (err) {
+      setEditError(err.message)
+      toast?.showToast(err.message, 'error')
+    } finally {
+      setEditBusy(false)
     }
   }
 
@@ -695,6 +800,74 @@ export default function AdminShipments() {
         </form>
       </section>
 
+      {editing && editForm && (
+        <section id="editar-envio" className="card-surface p-5">
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Pencil className="h-5 w-5 text-route" />
+              <h2 className="font-display text-lg font-bold text-ink dark:text-paper">Editar envío</h2>
+            </div>
+            <span className="rounded-lg bg-slate-900 px-3 py-1.5 font-mono text-sm font-bold tracking-[0.3em] text-white dark:bg-slate-100 dark:text-slate-900">
+              {editing.code}
+            </span>
+          </div>
+          <p className="mb-4 text-xs text-ink-soft dark:text-paper/60">
+            Cambia empresa, destinatario, provincia, distrito, destino o dirección de agencia. La clave de 4 dígitos no se puede cambiar. Los cambios se guardan en este envío.
+          </p>
+          <form onSubmit={saveEdit} className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="Empresa de cargo">
+                <select aria-label="Empresa de cargo" className="input-tr" value={editForm.companyId} onChange={(event) => patchEdit('companyId', event.target.value)} disabled={editBusy}>
+                  {!editForm.companyId && <option value="">Mantener {editing.companyName}</option>}
+                  {companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}
+                </select>
+              </Field>
+              <Field label="Nombre de quien recibe">
+                <input aria-label="Nombre de quien recibe el envío" className="input-tr" maxLength={120} value={editForm.recipientName} onChange={(event) => patchEdit('recipientName', event.target.value)} disabled={editBusy} placeholder="Nombre y apellido" />
+              </Field>
+              <Field label="DNI / Documento">
+                <input aria-label="DNI o documento del envío" className="input-tr" maxLength={40} value={editForm.recipientDocument} onChange={(event) => patchEdit('recipientDocument', event.target.value)} disabled={editBusy} placeholder="DNI o documento" />
+              </Field>
+              <Field label="Teléfono">
+                <input aria-label="Teléfono del envío" className="input-tr" maxLength={40} value={editForm.recipientPhone} onChange={(event) => patchEdit('recipientPhone', event.target.value)} disabled={editBusy} placeholder="Teléfono de contacto" />
+              </Field>
+              <Field label="Dirección del cliente (opcional)" className="md:col-span-2">
+                <input aria-label="Dirección del envío" className="input-tr" maxLength={240} value={editForm.recipientAddress} onChange={(event) => patchEdit('recipientAddress', event.target.value)} disabled={editBusy} placeholder="Dirección de entrega o referencia" />
+              </Field>
+              <Field label="Correo (opcional)" className="md:col-span-2">
+                <input aria-label="Correo del envío" type="email" className="input-tr" maxLength={120} value={editForm.recipientEmail} onChange={(event) => patchEdit('recipientEmail', event.target.value)} disabled={editBusy} placeholder="correo@ejemplo.com" />
+              </Field>
+            </div>
+            <label className="flex items-center gap-2 text-sm text-ink dark:text-paper">
+              <input type="checkbox" checked={editForm.isProvince} onChange={(event) => patchEdit('isProvince', event.target.checked)} className="h-4 w-4" disabled={editBusy} />
+              Envío a provincia
+            </label>
+            <div>
+              <p className="mb-2 text-xs font-medium text-ink-soft dark:text-paper/60">Departamento, provincia y distrito (opcional)</p>
+              <UbigeoSelector
+                value={{ departamento: editForm.department, provincia: editForm.province, distrito: editForm.district }}
+                onChange={changeEditUbigeo}
+                required={false}
+              />
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="Destino">
+                <input aria-label="Destino del envío" className="input-tr" maxLength={180} value={editForm.destination} onChange={(event) => patchEdit('destination', event.target.value)} disabled={editBusy} placeholder="Departamento, provincia, distrito o agencia de destino" />
+              </Field>
+              <Field label="Dirección de la agencia (opcional)">
+                <input aria-label="Dirección de agencia del envío" className="input-tr" maxLength={240} value={editForm.agencyAddress} onChange={(event) => patchEdit('agencyAddress', event.target.value)} disabled={editBusy} placeholder="Opcional" />
+              </Field>
+            </div>
+            {editError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{editError}</p>}
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="submit" className="btn-primary" disabled={editBusy}>{editBusy ? 'Guardando…' : 'Guardar cambios'}</button>
+              <button type="button" className="btn-secondary" onClick={cancelEdit} disabled={editBusy}>Cancelar</button>
+              <p className="text-xs text-ink-soft dark:text-paper/50">La clave {editing.code} no se puede cambiar.</p>
+            </div>
+          </form>
+        </section>
+      )}
+
       <section className="card-surface overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 p-5 pb-3">
           <h2 className="font-display text-lg font-bold text-ink dark:text-paper">
@@ -727,6 +900,7 @@ export default function AdminShipments() {
                     onReveal={() => revealAndCopy(shipment)}
                     onCopy={() => copyCode(shipment)}
                     onDeliver={markDelivered}
+                    onEdit={startEdit}
                     deliveringId={deliveringId}
                   />
                 ))}
