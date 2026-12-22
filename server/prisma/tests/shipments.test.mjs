@@ -200,6 +200,15 @@ test('búsqueda de cliente por documento: base local, API gratis y respaldo Deco
     assert.equal(saved.data.customer.id, local.data.id)
     assert.equal(providerCalls.length, 0)
 
+    const localOnly = await request('/api/pos/customers/lookup?document=70001111&external=0')
+    assert.equal(localOnly.status, 200)
+    assert.equal(localOnly.data.found, false)
+    assert.equal(localOnly.data.saved, false)
+    assert.equal(localOnly.data.source, null)
+    assert.equal(localOnly.data.customer, null)
+    assert.equal(localOnly.data.lookup.localOnly, true)
+    assert.equal(providerCalls.length, 0)
+
     const free = await request('/api/pos/customers/lookup?document=70001111')
     assert.equal(free.status, 200)
     assert.equal(free.data.found, true)

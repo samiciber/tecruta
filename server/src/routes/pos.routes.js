@@ -26,9 +26,11 @@ export function createPosRouter({ db = prisma } = {}) {
     const parsed = customerLookupSchema.safeParse(req.query)
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'DNI inválido.' })
     const document = parsed.data.document
+    const includeExternal = parsed.data.external !== '0'
     const kind = documentKind(document)
     const customer = await db.customer.findUnique({ where: { document } })
     if (customer) return res.json({ found: true, saved: true, source: 'database', documentKind: kind, customer: serializeCustomer(customer) })
+    if (!includeExternal) return res.json({ found: false, saved: false, source: null, documentKind: kind, lookup: { localOnly: true, configured: null, attempts: [] }, customer: null })
     const report = kind ? await lookupDocumentDetailed(document) : null
     const external = report?.result || null
     const lookup = report ? {

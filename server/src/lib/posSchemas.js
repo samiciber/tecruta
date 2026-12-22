@@ -33,7 +33,7 @@ const customerEmail = z.string({ error: 'El correo debe ser texto.' }).trim().ma
   .transform(value => value || null).nullable().optional()
 const customerAddress = z.string({ error: 'La dirección debe ser texto.' }).trim().max(240, 'La dirección es demasiado larga.')
   .transform(value => value || null).nullable().optional()
-export const customerLookupSchema = z.strictObject({ document: customerDocument })
+export const customerLookupSchema = z.strictObject({ document: customerDocument, external: z.enum(['0', '1']).optional() })
 export const customerCreateSchema = z.strictObject({ document: customerDocument, name: customerName, phone: customerPhone, email: customerEmail, address: customerAddress })
 export const refundSchema = z.strictObject({
   ...key, sessionId: id.optional(), kind: z.enum(['RETURN', 'VOID']), reason: text,

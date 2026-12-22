@@ -209,7 +209,7 @@ export default function AdminShipments() {
     setCustomerCreating(false)
   }
 
-  const lookupCustomerByDocument = async () => {
+  const lookupCustomerByDocument = async ({ consultExternal = false } = {}) => {
     const document = customer.document.trim()
     const wasCreating = customerCreating
     if (!document) {
@@ -218,21 +218,26 @@ export default function AdminShipments() {
     }
     setCustomerLookup({ status: 'searching', message: '' })
     try {
-      const result = await api.pos.lookupCustomer(document, token)
+      const result = await api.pos.lookupCustomer(document, token, { external: consultExternal })
       const found = result.customer
       if (result.found && found && found.id) {
         setCustomer({ id: found.id, document: found.document, name: found.name, phone: found.phone || '', address: found.address || '', email: found.email || '' })
         setCustomerLookup({ status: 'found', message: 'Cliente encontrado en la base de datos.', configured: true })
         setCustomerCreating(false)
-      } else if (result.found && found) {
+      } else if (consultExternal && result.found && found) {
         setCustomer({ id: '', document: found.document || document.toUpperCase(), name: found.name || '', phone: '', address: found.address || '', email: '' })
         setCustomerLookup({ status: 'provider', message: externalLookupSuccessMessage(found.document || document, result.source), configured: true })
         setCustomerCreating(true)
       } else {
         if (wasCreating) setCustomer((current) => ({ ...current, id: '', document: current.document.trim() ? current.document.toUpperCase() : document.toUpperCase() }))
         else setCustomer({ ...emptyCustomer, document: document.toUpperCase() })
-        setCustomerLookup({ status: 'missing', message: externalLookupFailureMessage(document, result.lookup), configured: result.lookup?.configured })
-        setCustomerCreating(wasCreating)
+        if (!consultExternal) {
+          setCustomerLookup({ status: 'local-missing', message: 'No está registrado en tu base. Puedes agregarlo como nuevo cliente.' })
+          setCustomerCreating(false)
+        } else {
+          setCustomerLookup({ status: 'missing', message: externalLookupFailureMessage(document, result.lookup), configured: result.lookup?.configured })
+          setCustomerCreating(wasCreating)
+        }
       }
     } catch (err) {
       setCustomerLookup({ status: 'idle', message: '' })
@@ -240,12 +245,15 @@ export default function AdminShipments() {
     }
   }
 
+  const startNewCustomer = () => {
+    setCustomerCreating(true)
+    setCustomerLookup({ status: 'new', message: 'Completa los datos manualmente o pulsa Consultar para traerlos de RENIEC/SUNAT.' })
+  }
+
   const cancelNewCustomer = () => {
-    if (customerLookup.status === 'provider') {
-      setCustomer({ ...emptyCustomer, document: customer.document })
-      setCustomerLookup({ status: 'missing', message: 'No se encontró un cliente registrado con ese DNI.' })
-    }
     setCustomerCreating(false)
+    setCustomer((current) => ({ ...emptyCustomer, document: current.document }))
+    setCustomerLookup({ status: 'idle', message: '' })
   }
 
   const saveNewCustomer = async () => {
@@ -525,7 +533,7 @@ export default function AdminShipments() {
               <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
                 <h3 className="text-sm font-semibold text-ink dark:text-paper">Cliente (quien recibe)</h3>
                 <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">
-                  Escribe el DNI o RUC y pulsa Consultar: primero busca en tu base y luego en RENIEC/SUNAT. Si ya existe, se cargan sus datos; si no, podrás agregarlo como nuevo cliente.
+                  Escribe el DNI o RUC y pulsa Agregar. Si ya existe en tu base, se cargan sus datos; si no, podrás agregarlo y consultar RENIEC/SUNAT.
                 </p>
                 <div className="mt-3 flex flex-wrap items-end gap-2">
                   <label className="flex min-w-[180px] flex-1 flex-col gap-1 text-xs">
@@ -546,9 +554,9 @@ export default function AdminShipments() {
                     type="button"
                     className="btn-secondary"
                     onClick={() => void lookupCustomerByDocument()}
-                    disabled={busy || Boolean(customer.id) || !customer.document.trim() || customerLookup.status === 'searching'}
+                    disabled={busy || Boolean(customer.id) || customerCreating || !customer.document.trim() || customerLookup.status === 'searching'}
                   >
-                    {customerLookup.status === 'searching' ? 'Consultando…' : consultLabel}
+                    {customerLookup.status === 'searching' ? 'Buscando…' : 'Agregar cliente'}
                   </button>
                   {customer.id && (
                     <button
@@ -567,10 +575,10 @@ export default function AdminShipments() {
                     {customer.address && <p className="mt-1 text-xs">{customer.address}</p>}
                   </div>
                 )}
-                {customerLookup.status === 'missing' && !customerCreating && (
+                {['missing', 'local-missing'].includes(customerLookup.status) && !customerCreating && (
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
                     <span>{customerLookup.message || 'No se encontró un cliente con ese DNI.'}</span>
-                    <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => setCustomerCreating(true)}>
+                    <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => startNewCustomer()}>
                       Agregar nuevo cliente
                     </button>
                   </div>
@@ -578,7 +586,7 @@ export default function AdminShipments() {
                 {customerCreating && (
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     {customerLookup.message && (
-                      <div className={`rounded-xl border p-3 text-xs sm:col-span-2 ${customerLookup.status === 'provider' ? 'border-sky-300 bg-sky-50 text-sky-950 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100' : 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100'}`}>
+                      <div className={`rounded-xl border p-3 text-xs sm:col-span-2 ${customerLookup.status === 'missing' ? 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100' : 'border-sky-300 bg-sky-50 text-sky-950 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100'}`}>
                         {customerLookup.message}
                       </div>
                     )}
@@ -625,7 +633,7 @@ export default function AdminShipments() {
                     </Field>
                     <div className="flex flex-wrap gap-2 sm:col-span-2">
                       {customerLookup.status !== 'provider' && customerLookup.configured !== false && (
-                        <button type="button" className="btn-secondary" onClick={() => void lookupCustomerByDocument()} disabled={customerLookup.status === 'searching' || !customer.document.trim()}>
+                        <button type="button" className="btn-secondary" onClick={() => void lookupCustomerByDocument({ consultExternal: true })} disabled={customerLookup.status === 'searching' || !customer.document.trim()}>
                           {customerLookup.status === 'searching' ? 'Consultando…' : consultLabel}
                         </button>
                       )}

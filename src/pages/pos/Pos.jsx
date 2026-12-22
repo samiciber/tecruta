@@ -243,39 +243,46 @@ function PosWorkspace({ user, token }) {
     setCustomerLookup({ status: 'idle', message: '' })
     setCustomerCreating(false)
   }
-  const lookupCustomerByDocument = async () => {
+  const lookupCustomerByDocument = async ({ consultExternal = false } = {}) => {
     const document = customer.document.trim()
     const wasCreating = customerCreating
     if (!document) return notify('Ingresa el DNI o documento del cliente.', 'info')
     setCustomerLookup({ status: 'searching', message: '' })
     try {
-      const result = await api.pos.lookupCustomer(document, token)
+      const result = await api.pos.lookupCustomer(document, token, { external: consultExternal })
       const found = result.customer
       if (result.found && found && found.id) {
         setCustomer({ id: found.id, document: found.document, name: found.name, phone: found.phone || '', address: found.address || '', email: found.email || '' })
         setCustomerLookup({ status: 'found', message: 'Cliente encontrado en la base de datos.', configured: true })
         setCustomerCreating(false)
-      } else if (result.found && found) {
+      } else if (consultExternal && result.found && found) {
         setCustomer({ id: '', document: found.document || document.toUpperCase(), name: found.name || '', phone: '', address: found.address || '', email: '' })
         setCustomerLookup({ status: 'provider', message: externalLookupSuccessMessage(found.document || document, result.source), configured: true })
         setCustomerCreating(true)
       } else {
         if (wasCreating) setCustomer(current => ({ ...current, id: '', document: current.document.trim() ? current.document.toUpperCase() : document.toUpperCase() }))
         else setCustomer({ id: '', document: document.toUpperCase(), name: '', phone: '', address: '', email: '' })
-        setCustomerLookup({ status: 'missing', message: externalLookupFailureMessage(document, result.lookup), configured: result.lookup?.configured })
-        setCustomerCreating(wasCreating)
+        if (!consultExternal) {
+          setCustomerLookup({ status: 'local-missing', message: 'No está registrado en tu base. Puedes agregarlo como nuevo cliente.' })
+          setCustomerCreating(false)
+        } else {
+          setCustomerLookup({ status: 'missing', message: externalLookupFailureMessage(document, result.lookup), configured: result.lookup?.configured })
+          setCustomerCreating(wasCreating)
+        }
       }
     } catch (error) {
       setCustomerLookup({ status: 'idle', message: '' })
       notify(error.message, 'error')
     }
   }
+  const startNewCustomer = () => {
+    setCustomerCreating(true)
+    setCustomerLookup({ status: 'new', message: 'Completa los datos manualmente o pulsa Consultar para traerlos de RENIEC/SUNAT.' })
+  }
   const cancelNewCustomer = () => {
-    if (customerLookup.status === 'provider') {
-      setCustomer({ id: '', document: customer.document, name: '', phone: '', address: '', email: '' })
-      setCustomerLookup({ status: 'missing', message: 'No se encontró un cliente registrado con ese DNI.' })
-    }
     setCustomerCreating(false)
+    setCustomer(current => ({ id: '', document: current.document, name: '', phone: '', address: '', email: '' }))
+    setCustomerLookup({ status: 'idle', message: '' })
   }
   const saveNewCustomer = async () => {
     if (!customer.document.trim()) return notify('Ingresa el DNI o documento del cliente.', 'error')
@@ -565,7 +572,7 @@ function PosWorkspace({ user, token }) {
               </Panel>
               <details id="pos-cliente" className="pos-panel" open={customerOpen} onToggle={e=>setCustomerOpen(e.currentTarget.open)}>
                 <summary className="cursor-pointer font-semibold">Cliente o pedido por referencia</summary>
-                <p className="my-3 text-sm text-slate-500 dark:text-slate-400">Escribe el DNI o RUC y pulsa Consultar: primero busca en tu base y luego en RENIEC/SUNAT. Si ya existe, se cargan sus datos; si no, podrás agregarlo como nuevo cliente.</p>
+                <p className="my-3 text-sm text-slate-500 dark:text-slate-400">Escribe el DNI o RUC y pulsa Agregar. Si ya existe en tu base, se cargan sus datos; si no, podrás agregarlo y consultar RENIEC/SUNAT.</p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
                     <label className="pos-label min-w-[200px] flex-1">DNI / Documento
@@ -581,8 +588,8 @@ function PosWorkspace({ user, token }) {
                         autoComplete="off"
                       />
                     </label>
-                    <button type="button" className="pos-secondary" onClick={() => void lookupCustomerByDocument()} disabled={Boolean(webOrder || pendingSale) || Boolean(customer.id) || !customer.document.trim() || customerLookup.status === 'searching'}>
-                      {customerLookup.status === 'searching' ? 'Consultando…' : consultLabel}
+                    <button type="button" className="pos-secondary" onClick={() => void lookupCustomerByDocument()} disabled={Boolean(webOrder || pendingSale) || Boolean(customer.id) || customerCreating || !customer.document.trim() || customerLookup.status === 'searching'}>
+                      {customerLookup.status === 'searching' ? 'Buscando…' : 'Agregar cliente'}
                     </button>
                     {customer.id && (
                       <button type="button" className="pos-secondary" onClick={() => { setCustomer({ id: '', document: '', name: '', phone: '', address: '', email: '' }); setCustomerLookup({ status: 'idle', message: '' }); setCustomerCreating(false) }}>Buscar otro</button>
@@ -595,16 +602,16 @@ function PosWorkspace({ user, token }) {
                       {customer.address && <p className="mt-1 text-xs">{customer.address}</p>}
                     </div>
                   )}
-                  {customerLookup.status === 'missing' && !customerCreating && (
+                  {['missing', 'local-missing'].includes(customerLookup.status) && !customerCreating && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100 sm:col-span-2">
                       <span>{customerLookup.message || 'No se encontró un cliente con ese DNI.'}</span>
-                      <button type="button" className="pos-primary text-xs" onClick={() => setCustomerCreating(true)}>Agregar nuevo cliente</button>
+                      <button type="button" className="pos-primary text-xs" onClick={() => startNewCustomer()}>Agregar nuevo cliente</button>
                     </div>
                   )}
                   {customerCreating && (
                     <>
                       {customerLookup.message && (
-                        <div className={`rounded-xl border p-3 text-xs sm:col-span-2 ${customerLookup.status === 'provider' ? 'border-sky-300 bg-sky-50 text-sky-950 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100' : 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100'}`}>
+                        <div className={`rounded-xl border p-3 text-xs sm:col-span-2 ${customerLookup.status === 'missing' ? 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100' : 'border-sky-300 bg-sky-50 text-sky-950 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100'}`}>
                           {customerLookup.message}
                         </div>
                       )}
@@ -622,7 +629,7 @@ function PosWorkspace({ user, token }) {
                       </label>
                       <div className="flex flex-wrap gap-2 sm:col-span-2">
                         {customerLookup.status !== 'provider' && customerLookup.configured !== false && (
-                          <button type="button" className="pos-secondary" onClick={() => void lookupCustomerByDocument()} disabled={customerLookup.status === 'searching' || !customer.document.trim()}>
+                          <button type="button" className="pos-secondary" onClick={() => void lookupCustomerByDocument({ consultExternal: true })} disabled={customerLookup.status === 'searching' || !customer.document.trim()}>
                             {customerLookup.status === 'searching' ? 'Consultando…' : consultLabel}
                           </button>
                         )}
@@ -631,7 +638,7 @@ function PosWorkspace({ user, token }) {
                       </div>
                     </>
                   )}
-                  {!customer.id && !customerCreating && customerLookup.status !== 'missing' && (
+                  {!customer.id && !customerCreating && customerLookup.status === 'idle' && (
                     <label className="pos-label sm:col-span-2">Nombre (opcional)
                       <input className="pos-input" value={customer.name} maxLength={120} disabled={Boolean(webOrder || pendingSale)} onChange={e => setCustomer(current => ({ ...current, name: e.target.value }))} placeholder="Consumidor final" />
                     </label>
