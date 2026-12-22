@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { BarChart3, Barcode, Camera, CheckCircle2, Copy, CreditCard, FlaskConical, Package, Plus, Printer, RefreshCw, Search, ShoppingBag, Trash2, Truck } from 'lucide-react'
+import { BarChart3, Barcode, Camera, CheckCircle2, Copy, CreditCard, Download, FlaskConical, Package, Plus, Printer, RefreshCw, Search, ShoppingBag, Trash2, Truck } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth.js'
 import { api } from '../../services/api.js'
 import { documentConsultLabel, externalLookupFailureMessage, externalLookupSuccessMessage } from '../../utils/documentLookupFeedback.js'
@@ -25,6 +25,16 @@ const reportLabels = { id: 'Referencia', saleId: 'Venta', userId: 'Responsable',
 const reportFileNames = { sales: 'ventas', payments: 'pagos', products: 'productos', refunds: 'devoluciones', 'low-stock': 'stock-bajo' }
 const monetaryColumns = new Set(['subtotal', 'discount', 'total', 'refunded', 'net', 'amount', 'received', 'change', 'gross'])
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+const monthRange = () => { const to = today(); return { from: `${to.slice(0, 8)}01`, to } }
+const previousMonthRange = () => {
+  const [year, month] = today().split('-').map(Number)
+  const previousYear = month === 1 ? year - 1 : year
+  const previousMonth = month === 1 ? 12 : month - 1
+  const pad = value => String(value).padStart(2, '0')
+  const lastDay = new Date(Date.UTC(previousYear, previousMonth, 0)).getUTCDate()
+  return { from: `${previousYear}-${pad(previousMonth)}-01`, to: `${previousYear}-${pad(previousMonth)}-${pad(lastDay)}` }
+}
+const validSalesRange = value => Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value.from) && /^\d{4}-\d{2}-\d{2}$/.test(value.to))
 const newPayment = (method = 'cashOnDelivery') => ({ method, amount: '', received: '', reference: '', verified: false })
 function Panel({ title, children, subtitle, className = '', id }) {
   return <section id={id} className={`pos-panel ${className}`}><div className="mb-4"><h2 className="text-lg font-bold">{title}</h2>{subtitle && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>}</div>{children}</section>
@@ -103,8 +113,26 @@ function PosWorkspace({ user, token }) {
   const [report, setReport] = useState(null), [fiscal, setFiscal] = useState(null)
   const [salesQuery, setSalesQuery] = useWorkspacePreference('pos-sales-search', '')
   const [salesStatus, setSalesStatus] = useWorkspacePreference('pos-sales-status', '')
-  const visibleSales = sales.filter(sale => (!salesStatus || sale.status === salesStatus) && [sale.id, sale.customerName, sale.orderId].join(' ').toLocaleLowerCase('es-PE').includes(salesQuery.trim().toLocaleLowerCase('es-PE')))
-  useEffect(() => { const selected = new URLSearchParams(location.search).get('venta'); if (selected) setSelectedSale(sales.find(row => row.id === selected) || null) }, [location.search, sales])
+  const [salesRange, setSalesRange] = useWorkspacePreference('pos-sales-report-range', monthRange(), validSalesRange)
+  const [salesReport, setSalesReport] = useState(null), [loadingSalesReport, setLoadingSalesReport] = useState(false)
+  const salesReportRequest = useRef(0), selectedSaleRef = useRef(null)
+  const normalizedSalesQuery = salesQuery.trim().toLocaleLowerCase('es-PE')
+  const matchesSalesQuery = (id, customer, orderId) => [id, customer, orderId].join(' ').toLocaleLowerCase('es-PE').includes(normalizedSalesQuery)
+  const visibleReportSales = (salesReport?.rows || []).filter(row => (!salesStatus || row.status === salesStatus) && matchesSalesQuery(row.id, row.customer, row.orderId))
+  const pendingSales = sales.filter(sale => sale.status === 'PENDING' && (!salesStatus || salesStatus === 'PENDING') && matchesSalesQuery(sale.id, sale.customerName, sale.orderId))
+  useEffect(() => { selectedSaleRef.current = selectedSale }, [selectedSale])
+  useEffect(() => {
+    const selected = new URLSearchParams(location.search).get('venta')
+    if (!selected) return
+    const found = sales.find(row => row.id === selected)
+    if (found) { selectedSaleRef.current = found; setSelectedSale(found); return }
+    if (selectedSaleRef.current?.id === selected) return
+    let active = true
+    api.pos.sale(selected, token)
+      .then(sale => { if (active) { selectedSaleRef.current = sale; setSelectedSale(sale) } })
+      .catch(() => { if (active) setSelectedSale(null) })
+    return () => { active = false }
+  }, [location.search, sales, token])
   const frozen = busy || Boolean(attempt) || loadingWeb || recovering || Boolean(recoverable) || Boolean(recoveryProblem)
   const customerDocumentIsRuc = /^\d{11}$/.test(customer.document.trim())
   const consultLabel = documentConsultLabel(customer.document)
@@ -152,6 +180,27 @@ function PosWorkspace({ user, token }) {
     setCompanies(nextCompanies)
   }, [token])
   useEffect(() => { refresh().catch(error => notify(error.message, 'error')) }, [refresh])
+  const fetchSalesReport = useCallback(async () => {
+    if (!validSalesRange(salesRange)) return
+    const requestId = ++salesReportRequest.current
+    setLoadingSalesReport(true)
+    try {
+      const data = await api.pos.reports({ type: 'sales', from: salesRange.from, to: salesRange.to }, token)
+      if (requestId === salesReportRequest.current) setSalesReport(data)
+    } catch (error) {
+      if (requestId === salesReportRequest.current) {
+        setSalesReport(null)
+        setMessage({ text: error.message, kind: 'error' })
+      }
+    } finally {
+      if (requestId === salesReportRequest.current) setLoadingSalesReport(false)
+    }
+  }, [salesRange.from, salesRange.to, token])
+  useEffect(() => {
+    if (section !== 'ventas') return
+    if (!validSalesRange(salesRange)) { setSalesReport(null); return }
+    void fetchSalesReport()
+  }, [section, salesRange.from, salesRange.to, sales, fetchSalesReport])
   useEffect(() => {
     if (!shipping.enabled || shipping.companyId || !companies.length) return
     setShipping(current => ({ ...current, companyId: companies[0].id }))
@@ -509,6 +558,27 @@ function PosWorkspace({ user, token }) {
   const showReport = async () => { try { setReport(await api.pos.reports(filters, token)) } catch (error) { notify(error.message, 'error') } }
   const exportReport = async () => { try { const blob = await api.pos.export(filters, token); const href = URL.createObjectURL(blob), link = document.createElement('a'); link.href = href; link.download = `tecruta-${reportFileNames[filters.type] || filters.type}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(href), 1000) } catch (error) { notify(error.message, 'error') } }
   const exportExcelReport = async () => { try { const blob = await api.pos.exportExcel(filters, token); const href = URL.createObjectURL(blob), link = document.createElement('a'); link.href = href; link.download = `tecruta-${reportFileNames[filters.type] || filters.type}-${today()}.xlsx`; link.click(); setTimeout(() => URL.revokeObjectURL(href), 1000) } catch (error) { notify(error.message, 'error') } }
+  const openSale = async id => {
+    try {
+      const sale = sales.find(row => row.id === id) || await api.pos.sale(id, token)
+      selectedSaleRef.current = sale
+      setSelectedSale(sale)
+      navigate('/pos/ventas?venta=' + encodeURIComponent(id), { replace: true })
+      setRefund({ kind: 'RETURN', method: config.methods[0]?.key || 'cashOnDelivery', reason: '', reference: '', verified: false, lines: {} })
+    } catch (error) { notify(error.message, 'error') }
+  }
+  const exportSalesRange = async kind => {
+    if (!validSalesRange(salesRange)) return notify('Selecciona un rango de fechas válido.', 'info')
+    try {
+      const query = { type: 'sales', from: salesRange.from, to: salesRange.to }
+      const blob = kind === 'xlsx' ? await api.pos.exportExcel(query, token) : await api.pos.export(query, token)
+      const href = URL.createObjectURL(blob), link = document.createElement('a')
+      link.href = href
+      link.download = `tecruta-ventas-${salesRange.from}_${salesRange.to}.${kind}`
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(href), 1000)
+    } catch (error) { notify(error.message, 'error') }
+  }
   const leave = () => true // Draft/attempt recovery is durable and scoped to this account.
   return <WorkspaceShell beforeLeave={leave}><div className="pos-app">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -718,8 +788,54 @@ function PosWorkspace({ user, token }) {
         </>}
         {section === 'pedidos' && <><div><p className="pos-eyebrow">Atención de pedidos</p><h1 className="text-2xl font-bold">Pedidos web por cobrar</h1><p className="mt-2 text-sm text-slate-500 dark:text-slate-400">Elige el pedido y verifica el pago antes de confirmar el cobro.</p></div><WebOrdersQueue token={token} disabled={frozen} onSelect={id=>{if(cart.length && !window.confirm('Cargar este pedido reemplazará la venta sin guardar. ¿Continuar?'))return;setWebId(id);loadWeb(id)}} /></>}
         {section === 'ventas' && <>
-          <div><p className="pos-eyebrow">TRAZABILIDAD</p><h1 className="text-2xl font-bold">Ventas y devoluciones</h1></div>
-          <div className="flex flex-wrap gap-3"><label className="pos-label flex-1">Buscar en ventas cargadas<input type="search" className="pos-input" value={salesQuery} onChange={e => setSalesQuery(e.target.value)} placeholder="Referencia, cliente o pedido" /></label><label className="pos-label">Estado de venta<select className="pos-input" value={salesStatus} onChange={e => setSalesStatus(e.target.value)}><option value="">Todos</option>{['PENDING','CONFIRMED','CANCELLED','RETURNED','VOIDED'].map(status => <option key={status} value={status}>{statusLabel[status]}</option>)}</select></label></div><Panel title="Últimas ventas" subtitle="Hasta 100 registros recientes; usa reportes para periodos y CSV."><div className="overflow-x-auto"><table className="pos-table"><thead><tr><th>Fecha / venta</th><th>Cliente / origen</th><th>Estado</th><th>Total</th><th /></tr></thead><tbody>{visibleSales.map(sale => <tr key={sale.id}><td>{date(sale.createdAt)}<small className="block font-mono text-[10px] text-slate-400">{sale.id}</small></td><td>{sale.customerName || 'Consumidor final'}<small className="block text-slate-400">{sale.orderId ? `Pedido web ${sale.orderId}` : 'Venta presencial'}</small></td><td><span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold dark:bg-slate-800">{statusLabel[sale.status]}</span></td><td className="font-semibold">{sol(sale.total)}</td><td><button className="pos-secondary" onClick={() => { setSelectedSale(sale); navigate('/pos/ventas?venta=' + encodeURIComponent(sale.id), { replace: true }); setRefund({ kind: 'RETURN', method: config.methods[0]?.key || 'cashOnDelivery', reason: '', reference: '', verified: false, lines: {} }) }}>Ver venta</button></td></tr>)}</tbody></table></div></Panel>
+          <div><p className="pos-eyebrow">TRAZABILIDAD Y REPORTES</p><h1 className="text-2xl font-bold">Ventas y devoluciones</h1></div>
+          <Panel title="Ventas del periodo" subtitle={`America/Lima · Del ${salesRange.from} al ${salesRange.to}. Totales de ventas confirmadas y devoluciones; los pendientes no suman.`}>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="pos-label">Desde<input aria-label="Ventas desde" type="date" className="pos-input" value={salesRange.from} onChange={e => setSalesRange(current => ({ ...current, from: e.target.value }))} /></label>
+              <label className="pos-label">Hasta<input aria-label="Ventas hasta" type="date" className="pos-input" value={salesRange.to} onChange={e => setSalesRange(current => ({ ...current, to: e.target.value }))} /></label>
+              <label className="pos-label">Mes<input aria-label="Mes de ventas" type="month" className="pos-input" value={salesRange.from.slice(0, 7)} onChange={e => { const month = e.target.value; if (!month) return; const [year, monthNumber] = month.split('-').map(Number); const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate(); const pad = value => String(value).padStart(2, '0'); setSalesRange({ from: `${month}-01`, to: `${month}-${pad(lastDay)}` }) }} /></label>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="pos-secondary text-xs" onClick={() => setSalesRange({ from: today(), to: today() })}>Hoy</button>
+                <button type="button" className="pos-secondary text-xs" onClick={() => setSalesRange(monthRange())}>Este mes</button>
+                <button type="button" className="pos-secondary text-xs" onClick={() => setSalesRange(previousMonthRange())}>Mes anterior</button>
+                <button type="button" className="pos-secondary text-xs" onClick={() => setSalesRange({ from: '2000-01-01', to: today() })}>Todo</button>
+              </div>
+              <button type="button" className="pos-primary" onClick={() => void fetchSalesReport()} disabled={loadingSalesReport}>{loadingSalesReport ? 'Consultando…' : 'Consultar ventas'}</button>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700"><small className="block text-xs text-slate-500 dark:text-slate-400">Ventas del periodo</small><strong className="mt-1 block text-2xl">{salesReport ? salesReport.rows.length : '—'}</strong></div>
+              <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700"><small className="block text-xs text-slate-500 dark:text-slate-400">Total vendido</small><strong className="mt-1 block text-2xl">{salesReport ? sol(salesReport.totals?.total || '0.00') : '—'}</strong></div>
+              <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700"><small className="block text-xs text-slate-500 dark:text-slate-400">Devoluciones</small><strong className="mt-1 block text-2xl">{salesReport ? sol(salesReport.totals?.refunded || '0.00') : '—'}</strong></div>
+              <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700"><small className="block text-xs text-slate-500 dark:text-slate-400">Neto</small><strong className="mt-1 block text-2xl">{salesReport ? sol(salesReport.totals?.net || '0.00') : '—'}</strong></div>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button type="button" className="pos-secondary" onClick={() => void exportSalesRange('xlsx')}><Download size={15} /> Exportar Excel</button>
+              <button type="button" className="pos-secondary" onClick={() => void exportSalesRange('csv')}><Download size={15} /> Exportar CSV</button>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <label className="pos-label flex-1">Buscar en ventas<input type="search" className="pos-input" value={salesQuery} onChange={e => setSalesQuery(e.target.value)} placeholder="Referencia, cliente o pedido" /></label>
+              <label className="pos-label">Estado de venta<select className="pos-input" value={salesStatus} onChange={e => setSalesStatus(e.target.value)}><option value="">Todos</option>{['PENDING','CONFIRMED','CANCELLED','RETURNED','VOIDED'].map(status => <option key={status} value={status}>{statusLabel[status]}</option>)}</select></label>
+            </div>
+            <div className="mt-4 overflow-x-auto">
+              <table className="pos-table">
+                <thead><tr><th>Fecha / venta</th><th>Cliente / origen</th><th>Estado</th><th>Total</th><th>Devuelto</th><th>Neto</th><th>Envío agencia</th><th /></tr></thead>
+                <tbody>
+                  {visibleReportSales.map(row => <tr key={row.id}>
+                    <td>{row.fecha}<small className="block font-mono text-[10px] text-slate-400">{row.id}</small></td>
+                    <td>{row.customer || 'Consumidor final'}<small className="block text-slate-400">{row.orderId ? `Pedido web ${row.orderId}` : 'Venta presencial'}</small></td>
+                    <td><span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold dark:bg-slate-800">{statusLabel[row.status] || row.status}</span></td>
+                    <td className="font-semibold">{sol(row.total)}</td>
+                    <td>{sol(row.refunded)}</td>
+                    <td className="font-semibold">{sol(row.net)}</td>
+                    <td>{row.envioAgencia || '—'}</td>
+                    <td><button type="button" className="pos-secondary" onClick={() => void openSale(row.id)}>Ver venta</button></td>
+                  </tr>)}
+                </tbody>
+              </table>
+              {!visibleReportSales.length && <p className="p-4 text-sm text-slate-500 dark:text-slate-400">{loadingSalesReport ? 'Consultando ventas…' : 'Sin ventas confirmadas para el periodo y filtros seleccionados.'}</p>}
+            </div>
+          </Panel>
+          {pendingSales.length > 0 && <Panel title="Pagos pendientes" subtitle="Ventas guardadas sin cobrar; no descuentan stock ni suman al total vendido."><div className="overflow-x-auto"><table className="pos-table"><thead><tr><th>Fecha / venta</th><th>Cliente / origen</th><th>Estado</th><th>Total</th><th /></tr></thead><tbody>{pendingSales.map(sale => <tr key={sale.id}><td>{date(sale.createdAt)}<small className="block font-mono text-[10px] text-slate-400">{sale.id}</small></td><td>{sale.customerName || 'Consumidor final'}<small className="block text-slate-400">{sale.orderId ? `Pedido web ${sale.orderId}` : 'Venta presencial'}</small></td><td><span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold dark:bg-slate-800">{statusLabel[sale.status]}</span></td><td className="font-semibold">{sol(sale.total)}</td><td><button type="button" className="pos-secondary" onClick={() => void openSale(sale.id)}>Ver venta</button></td></tr>)}</tbody></table></div></Panel>}
           {selectedSale && <Panel title={`Venta ${selectedSale.id}`} subtitle={`${statusLabel[selectedSale.status]} · ${selectedSale.user.nombre} ${selectedSale.user.apellido}`}><div className="mb-4 flex flex-wrap gap-2">{selectedSale.confirmedAt && <button className="pos-primary" onClick={() => ticket(selectedSale)}><Printer size={16} /> Imprimir ticket interno</button>}{selectedSale.status === 'PENDING' && <><button disabled={frozen} className="pos-primary" onClick={() => openPending(selectedSale)}>Cobrar pendiente</button><button disabled={frozen} className="pos-secondary" onClick={() => { const reason = window.prompt('Motivo de cancelación del pendiente'); if (reason?.trim()) run(`/sales/${selectedSale.id}/cancel`, { requestId: crypto.randomUUID(), reason }) }}>Cancelar pendiente</button></>}</div>
             <p className="mb-3 text-sm">{selectedSale.cancellationReason && <span className="mb-2 block">Motivo de cancelación: {selectedSale.cancellationReason}</span>}Total {sol(selectedSale.total)} · Descuento {sol(selectedSale.discount)}{selectedSale.approvedBy && ` · Aprobó ${selectedSale.approvedBy.nombre}`}</p>
             {selectedSale.payments.map(payment => <p key={payment.id} className="text-sm text-slate-500 dark:text-slate-400">{methodLabel[payment.method]} · {sol(payment.amount)} · {payment.status === 'CONFIRMED' ? 'Pago confirmado' : 'Plan pendiente'} · Vuelto {sol(payment.change)}{payment.reference && ` · Ref. ${payment.reference}`}</p>)}
