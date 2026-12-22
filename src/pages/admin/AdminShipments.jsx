@@ -5,7 +5,7 @@ import { useAuth } from '../../hooks/useAuth.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { EmptyRow, Field, SectionHeader } from '../../components/admin/adminUi.jsx'
 import { SHALOM_AGENCIES } from '../../data/shalomAgencies.js'
-import { externalLookupFailureMessage, externalLookupSuccessMessage } from '../../utils/documentLookupFeedback.js'
+import { documentConsultLabel, externalLookupFailureMessage, externalLookupSuccessMessage } from '../../utils/documentLookupFeedback.js'
 
 const isShalomCompany = (name) => /shalom/i.test(name || '')
 const emptyCustomer = { id: '', document: '', name: '', phone: '', address: '', email: '' }
@@ -140,6 +140,7 @@ export default function AdminShipments() {
   const selectedCompany = companies.find((company) => company.id === form.companyId)
   const isShalom = isShalomCompany(selectedCompany?.name)
   const customerDocumentIsRuc = /^\d{11}$/.test(customer.document.trim())
+  const consultLabel = documentConsultLabel(customer.document)
   const filteredAgencies = useMemo(() => {
     const query = agencyQuery.trim().toLowerCase()
     if (!query) return SHALOM_AGENCIES
@@ -210,6 +211,7 @@ export default function AdminShipments() {
 
   const lookupCustomerByDocument = async () => {
     const document = customer.document.trim()
+    const wasCreating = customerCreating
     if (!document) {
       toast?.showToast('Ingresa el DNI o documento del cliente.', 'info')
       return
@@ -220,16 +222,17 @@ export default function AdminShipments() {
       const found = result.customer
       if (result.found && found && found.id) {
         setCustomer({ id: found.id, document: found.document, name: found.name, phone: found.phone || '', address: found.address || '', email: found.email || '' })
-        setCustomerLookup({ status: 'found', message: 'Cliente encontrado en la base de datos.' })
+        setCustomerLookup({ status: 'found', message: 'Cliente encontrado en la base de datos.', configured: true })
         setCustomerCreating(false)
       } else if (result.found && found) {
         setCustomer({ id: '', document: found.document || document.toUpperCase(), name: found.name || '', phone: '', address: found.address || '', email: '' })
-        setCustomerLookup({ status: 'provider', message: externalLookupSuccessMessage(found.document || document, result.source) })
+        setCustomerLookup({ status: 'provider', message: externalLookupSuccessMessage(found.document || document, result.source), configured: true })
         setCustomerCreating(true)
       } else {
-        setCustomer({ ...emptyCustomer, document: document.toUpperCase() })
-        setCustomerLookup({ status: 'missing', message: externalLookupFailureMessage(document, result.lookup) })
-        setCustomerCreating(false)
+        if (wasCreating) setCustomer((current) => ({ ...current, id: '', document: current.document.trim() ? current.document.toUpperCase() : document.toUpperCase() }))
+        else setCustomer({ ...emptyCustomer, document: document.toUpperCase() })
+        setCustomerLookup({ status: 'missing', message: externalLookupFailureMessage(document, result.lookup), configured: result.lookup?.configured })
+        setCustomerCreating(wasCreating)
       }
     } catch (err) {
       setCustomerLookup({ status: 'idle', message: '' })
@@ -522,7 +525,7 @@ export default function AdminShipments() {
               <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
                 <h3 className="text-sm font-semibold text-ink dark:text-paper">Cliente (quien recibe)</h3>
                 <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">
-                  Escribe el DNI y pulsa Buscar. Si ya existe, se cargan sus datos; si no, podrás agregarlo como nuevo cliente.
+                  Escribe el DNI o RUC y pulsa Consultar: primero busca en tu base y luego en RENIEC/SUNAT. Si ya existe, se cargan sus datos; si no, podrás agregarlo como nuevo cliente.
                 </p>
                 <div className="mt-3 flex flex-wrap items-end gap-2">
                   <label className="flex min-w-[180px] flex-1 flex-col gap-1 text-xs">
@@ -545,7 +548,7 @@ export default function AdminShipments() {
                     onClick={() => void lookupCustomerByDocument()}
                     disabled={busy || Boolean(customer.id) || !customer.document.trim() || customerLookup.status === 'searching'}
                   >
-                    {customerLookup.status === 'searching' ? 'Buscando…' : 'Buscar cliente'}
+                    {customerLookup.status === 'searching' ? 'Consultando…' : consultLabel}
                   </button>
                   {customer.id && (
                     <button
@@ -574,8 +577,8 @@ export default function AdminShipments() {
                 )}
                 {customerCreating && (
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    {customerLookup.status === 'provider' && customerLookup.message && (
-                      <div className="rounded-xl border border-sky-300 bg-sky-50 p-3 text-xs text-sky-950 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100 sm:col-span-2">
+                    {customerLookup.message && (
+                      <div className={`rounded-xl border p-3 text-xs sm:col-span-2 ${customerLookup.status === 'provider' ? 'border-sky-300 bg-sky-50 text-sky-950 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100' : 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100'}`}>
                         {customerLookup.message}
                       </div>
                     )}
@@ -621,6 +624,11 @@ export default function AdminShipments() {
                       />
                     </Field>
                     <div className="flex flex-wrap gap-2 sm:col-span-2">
+                      {customerLookup.status !== 'provider' && customerLookup.configured !== false && (
+                        <button type="button" className="btn-secondary" onClick={() => void lookupCustomerByDocument()} disabled={customerLookup.status === 'searching' || !customer.document.trim()}>
+                          {customerLookup.status === 'searching' ? 'Consultando…' : consultLabel}
+                        </button>
+                      )}
                       <button type="button" className="btn-primary" onClick={() => void saveNewCustomer()} disabled={savingCustomer}>
                         {savingCustomer ? 'Guardando…' : 'Guardar cliente'}
                       </button>

@@ -3,7 +3,7 @@ import { Link, Navigate, NavLink, useLocation, useNavigate } from 'react-router-
 import { BarChart3, Barcode, Camera, CheckCircle2, Copy, CreditCard, FlaskConical, Package, Plus, Printer, RefreshCw, Search, ShoppingBag, Trash2, Truck } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth.js'
 import { api } from '../../services/api.js'
-import { externalLookupFailureMessage, externalLookupSuccessMessage } from '../../utils/documentLookupFeedback.js'
+import { documentConsultLabel, externalLookupFailureMessage, externalLookupSuccessMessage } from '../../utils/documentLookupFeedback.js'
 import { cents, amount, returnCents } from '../../utils/posMoney.js'
 import { printPosTicket, methodLabel } from './posTicket.js'
 import SessionUnavailable from '../../components/auth/SessionUnavailable.jsx'
@@ -107,6 +107,7 @@ function PosWorkspace({ user, token }) {
   useEffect(() => { const selected = new URLSearchParams(location.search).get('venta'); if (selected) setSelectedSale(sales.find(row => row.id === selected) || null) }, [location.search, sales])
   const frozen = busy || Boolean(attempt) || loadingWeb || recovering || Boolean(recoverable) || Boolean(recoveryProblem)
   const customerDocumentIsRuc = /^\d{11}$/.test(customer.document.trim())
+  const consultLabel = documentConsultLabel(customer.document)
   const shippingReady = !shipping.enabled || Boolean(customer.id && shipping.companyId && shipping.department && shipping.province && shipping.district)
   const subtotal = cart.reduce((sum, line) => sum + safe(line.price) * BigInt(Number.isInteger(line.quantity) ? line.quantity : 0), 0n)
   const total = pendingSale ? safe(pendingSale.total) : webOrder ? safe(webOrder.total) : subtotal >= safe(discount) ? subtotal - safe(discount) : 0n
@@ -244,6 +245,7 @@ function PosWorkspace({ user, token }) {
   }
   const lookupCustomerByDocument = async () => {
     const document = customer.document.trim()
+    const wasCreating = customerCreating
     if (!document) return notify('Ingresa el DNI o documento del cliente.', 'info')
     setCustomerLookup({ status: 'searching', message: '' })
     try {
@@ -251,16 +253,17 @@ function PosWorkspace({ user, token }) {
       const found = result.customer
       if (result.found && found && found.id) {
         setCustomer({ id: found.id, document: found.document, name: found.name, phone: found.phone || '', address: found.address || '', email: found.email || '' })
-        setCustomerLookup({ status: 'found', message: 'Cliente encontrado en la base de datos.' })
+        setCustomerLookup({ status: 'found', message: 'Cliente encontrado en la base de datos.', configured: true })
         setCustomerCreating(false)
       } else if (result.found && found) {
         setCustomer({ id: '', document: found.document || document.toUpperCase(), name: found.name || '', phone: '', address: found.address || '', email: '' })
-        setCustomerLookup({ status: 'provider', message: externalLookupSuccessMessage(found.document || document, result.source) })
+        setCustomerLookup({ status: 'provider', message: externalLookupSuccessMessage(found.document || document, result.source), configured: true })
         setCustomerCreating(true)
       } else {
-        setCustomer({ id: '', document: document.toUpperCase(), name: '', phone: '', address: '', email: '' })
-        setCustomerLookup({ status: 'missing', message: externalLookupFailureMessage(document, result.lookup) })
-        setCustomerCreating(false)
+        if (wasCreating) setCustomer(current => ({ ...current, id: '', document: current.document.trim() ? current.document.toUpperCase() : document.toUpperCase() }))
+        else setCustomer({ id: '', document: document.toUpperCase(), name: '', phone: '', address: '', email: '' })
+        setCustomerLookup({ status: 'missing', message: externalLookupFailureMessage(document, result.lookup), configured: result.lookup?.configured })
+        setCustomerCreating(wasCreating)
       }
     } catch (error) {
       setCustomerLookup({ status: 'idle', message: '' })
@@ -562,7 +565,7 @@ function PosWorkspace({ user, token }) {
               </Panel>
               <details id="pos-cliente" className="pos-panel" open={customerOpen} onToggle={e=>setCustomerOpen(e.currentTarget.open)}>
                 <summary className="cursor-pointer font-semibold">Cliente o pedido por referencia</summary>
-                <p className="my-3 text-sm text-slate-500 dark:text-slate-400">Para agregar un cliente escribe su DNI y pulsa Buscar. Si ya existe, se cargan sus datos; si no, podrás agregarlo como nuevo cliente.</p>
+                <p className="my-3 text-sm text-slate-500 dark:text-slate-400">Escribe el DNI o RUC y pulsa Consultar: primero busca en tu base y luego en RENIEC/SUNAT. Si ya existe, se cargan sus datos; si no, podrás agregarlo como nuevo cliente.</p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
                     <label className="pos-label min-w-[200px] flex-1">DNI / Documento
@@ -579,7 +582,7 @@ function PosWorkspace({ user, token }) {
                       />
                     </label>
                     <button type="button" className="pos-secondary" onClick={() => void lookupCustomerByDocument()} disabled={Boolean(webOrder || pendingSale) || Boolean(customer.id) || !customer.document.trim() || customerLookup.status === 'searching'}>
-                      {customerLookup.status === 'searching' ? 'Buscando…' : 'Buscar cliente'}
+                      {customerLookup.status === 'searching' ? 'Consultando…' : consultLabel}
                     </button>
                     {customer.id && (
                       <button type="button" className="pos-secondary" onClick={() => { setCustomer({ id: '', document: '', name: '', phone: '', address: '', email: '' }); setCustomerLookup({ status: 'idle', message: '' }); setCustomerCreating(false) }}>Buscar otro</button>
@@ -600,8 +603,8 @@ function PosWorkspace({ user, token }) {
                   )}
                   {customerCreating && (
                     <>
-                      {customerLookup.status === 'provider' && customerLookup.message && (
-                        <div className="rounded-xl border border-sky-300 bg-sky-50 p-3 text-xs text-sky-950 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100 sm:col-span-2">
+                      {customerLookup.message && (
+                        <div className={`rounded-xl border p-3 text-xs sm:col-span-2 ${customerLookup.status === 'provider' ? 'border-sky-300 bg-sky-50 text-sky-950 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100' : 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100'}`}>
                           {customerLookup.message}
                         </div>
                       )}
@@ -618,6 +621,11 @@ function PosWorkspace({ user, token }) {
                         <input aria-label="Correo del cliente" type="email" className="pos-input" value={customer.email} maxLength={120} onChange={e => setCustomer(current => ({ ...current, email: e.target.value }))} placeholder="correo@ejemplo.com" />
                       </label>
                       <div className="flex flex-wrap gap-2 sm:col-span-2">
+                        {customerLookup.status !== 'provider' && customerLookup.configured !== false && (
+                          <button type="button" className="pos-secondary" onClick={() => void lookupCustomerByDocument()} disabled={customerLookup.status === 'searching' || !customer.document.trim()}>
+                            {customerLookup.status === 'searching' ? 'Consultando…' : consultLabel}
+                          </button>
+                        )}
                         <button type="button" className="pos-primary" onClick={() => void saveNewCustomer()} disabled={savingCustomer}>{savingCustomer ? 'Guardando…' : 'Guardar cliente'}</button>
                         <button type="button" className="pos-secondary" onClick={() => cancelNewCustomer()}>Cancelar</button>
                       </div>

@@ -3,6 +3,13 @@ const registryFor = (document) => {
   return isRuc ? { name: 'SUNAT', document: 'RUC' } : { name: 'RENIEC', document: 'DNI' }
 }
 
+export function documentConsultLabel(document) {
+  const value = String(document || '').trim()
+  if (/^\d{11}$/.test(value)) return 'Consultar SUNAT'
+  if (/^\d{8}$/.test(value)) return 'Consultar RENIEC'
+  return 'Consultar SUNAT/RENIEC'
+}
+
 export function externalLookupSuccessMessage(document, source) {
   const registry = registryFor(document)
   const provider = source === 'decolecta' ? 'Decolecta' : 'API gratis'
