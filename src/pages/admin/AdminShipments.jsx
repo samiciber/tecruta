@@ -632,7 +632,7 @@ export default function AdminShipments() {
                       />
                     </Field>
                     <div className="flex flex-wrap gap-2 sm:col-span-2">
-                      {customerLookup.status !== 'provider' && customerLookup.configured !== false && (
+                      {customerLookup.status !== 'provider' && (
                         <button type="button" className="btn-secondary" onClick={() => void lookupCustomerByDocument({ consultExternal: true })} disabled={customerLookup.status === 'searching' || !customer.document.trim()}>
                           {customerLookup.status === 'searching' ? 'Consultando…' : consultLabel}
                         </button>

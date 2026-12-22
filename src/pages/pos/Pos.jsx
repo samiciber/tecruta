@@ -628,7 +628,7 @@ function PosWorkspace({ user, token }) {
                         <input aria-label="Correo del cliente" type="email" className="pos-input" value={customer.email} maxLength={120} onChange={e => setCustomer(current => ({ ...current, email: e.target.value }))} placeholder="correo@ejemplo.com" />
                       </label>
                       <div className="flex flex-wrap gap-2 sm:col-span-2">
-                        {customerLookup.status !== 'provider' && customerLookup.configured !== false && (
+                        {customerLookup.status !== 'provider' && (
                           <button type="button" className="pos-secondary" onClick={() => void lookupCustomerByDocument({ consultExternal: true })} disabled={customerLookup.status === 'searching' || !customer.document.trim()}>
                             {customerLookup.status === 'searching' ? 'Consultando…' : consultLabel}
                           </button>
