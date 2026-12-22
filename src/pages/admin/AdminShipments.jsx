@@ -5,6 +5,7 @@ import { useAuth } from '../../hooks/useAuth.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { EmptyRow, Field, SectionHeader } from '../../components/admin/adminUi.jsx'
 import { SHALOM_AGENCIES } from '../../data/shalomAgencies.js'
+import { externalLookupFailureMessage, externalLookupSuccessMessage } from '../../utils/documentLookupFeedback.js'
 
 const isShalomCompany = (name) => /shalom/i.test(name || '')
 const emptyCustomer = { id: '', document: '', name: '', phone: '', address: '', email: '' }
@@ -222,14 +223,12 @@ export default function AdminShipments() {
         setCustomerLookup({ status: 'found', message: 'Cliente encontrado en la base de datos.' })
         setCustomerCreating(false)
       } else if (result.found && found) {
-        const registry = /^\d{11}$/.test(document) ? 'SUNAT' : 'RENIEC'
-        const provider = result.source === 'decolecta' ? 'Decolecta' : 'API gratis'
         setCustomer({ id: '', document: found.document || document.toUpperCase(), name: found.name || '', phone: '', address: found.address || '', email: '' })
-        setCustomerLookup({ status: 'provider', message: `Datos encontrados en ${registry} (${provider}). Revisa y completa para guardar el cliente.` })
+        setCustomerLookup({ status: 'provider', message: externalLookupSuccessMessage(found.document || document, result.source) })
         setCustomerCreating(true)
       } else {
         setCustomer({ ...emptyCustomer, document: document.toUpperCase() })
-        setCustomerLookup({ status: 'missing', message: 'No se encontró un cliente con ese DNI.' })
+        setCustomerLookup({ status: 'missing', message: externalLookupFailureMessage(document, result.lookup) })
         setCustomerCreating(false)
       }
     } catch (err) {
@@ -567,7 +566,7 @@ export default function AdminShipments() {
                 )}
                 {customerLookup.status === 'missing' && !customerCreating && (
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-                    <span>No se encontró un cliente con ese DNI.</span>
+                    <span>{customerLookup.message || 'No se encontró un cliente con ese DNI.'}</span>
                     <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => setCustomerCreating(true)}>
                       Agregar nuevo cliente
                     </button>

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clearDocumentLookupCache, documentKind, lookupDocument } from '../src/lib/documentLookup.js'
+import { clearDocumentLookupCache, documentKind, lookupDocument, lookupDocumentDetailed } from '../src/lib/documentLookup.js'
 
 const response = (status, body) => ({
   ok: status >= 200 && status < 300,
@@ -176,4 +176,38 @@ test('proveedor apis.net.pe también es compatible', async () => {
   assert.equal(result.source, 'free')
   assert.equal(result.provider, 'apisnet')
   assert.equal(result.name, 'HUAMANI MENDOZA ERACLEO JUAN')
+})
+
+test('reporte detallado indica si hay proveedores configurados y qué respondió cada uno', async () => {
+  clearDocumentLookupCache()
+  const fetchImpl = async () => response(401, { message: 'token invalid' })
+  const unconfigured = await lookupDocumentDetailed('44556677', { env: {}, fetchImpl, useCache: false })
+  assert.equal(unconfigured.result, null)
+  assert.deepEqual(unconfigured.configured, { free: false, decolecta: false })
+  assert.deepEqual(unconfigured.attempts, [])
+
+  const unauthorized = await lookupDocumentDetailed('44556677', { env: freeEnv, fetchImpl, useCache: false })
+  assert.equal(unauthorized.result, null)
+  assert.deepEqual(unauthorized.configured, { free: true, decolecta: true })
+  assert.deepEqual(unauthorized.attempts, [
+    { source: 'free', provider: 'apiperu', outcome: 'unauthorized' },
+    { source: 'decolecta', provider: 'decolecta', outcome: 'unauthorized' },
+  ])
+})
+
+test('acepta nombres alternativos de variables para los tokens', async () => {
+  clearDocumentLookupCache()
+  const fetchImpl = async (url, init) => {
+    if (init.headers.Authorization === 'Bearer apiperu-alias') {
+      return response(200, { success: true, data: { nombre_completo: 'CLIENTE ALIAS' } })
+    }
+    return response(404, {})
+  }
+  const result = await lookupDocument('44556677', {
+    env: { APIPERU_TOKEN: 'apiperu-alias' },
+    fetchImpl,
+    useCache: false,
+  })
+  assert.equal(result.source, 'free')
+  assert.equal(result.name, 'CLIENTE ALIAS')
 })

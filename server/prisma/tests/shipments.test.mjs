@@ -126,6 +126,7 @@ test('envío por agencia jala los datos del cliente registrado por DNI', async (
   const missing = await request('/api/pos/customers/lookup?document=00000000')
   assert.equal(missing.status, 200)
   assert.equal(missing.data.found, false)
+  assert.equal(missing.data.saved, false)
 
   const shipment = await request('/api/admin/shipments', { method: 'POST', body: {
     companyId: company.data.id,
@@ -202,6 +203,8 @@ test('búsqueda de cliente por documento: base local, API gratis y respaldo Deco
     assert.equal(free.data.source, 'free')
     assert.equal(free.data.customer.id, null)
     assert.equal(free.data.customer.name, 'CLIENTE GRATIS QA')
+    assert.equal(free.data.lookup.configured, true)
+    assert.deepEqual(free.data.lookup.attempts, [{ source: 'free', provider: 'apiperu', outcome: 'found' }])
 
     const decolecta = await request('/api/pos/customers/lookup?document=70002222')
     assert.equal(decolecta.status, 200)
@@ -224,6 +227,19 @@ test('búsqueda de cliente por documento: base local, API gratis y respaldo Deco
     assert.equal(none.data.saved, false)
     assert.equal(none.data.source, null)
     assert.equal(none.data.customer, null)
+    assert.equal(none.data.lookup.configured, true)
+    assert.deepEqual(none.data.lookup.attempts, [
+      { source: 'free', provider: 'apiperu', outcome: 'not_found' },
+      { source: 'decolecta', provider: 'decolecta', outcome: 'not_found' },
+    ])
+
+    for (const key of envKeys) delete process.env[key]
+    clearDocumentLookupCache()
+    const unconfigured = await request('/api/pos/customers/lookup?document=70004444')
+    assert.equal(unconfigured.status, 200)
+    assert.equal(unconfigured.data.found, false)
+    assert.equal(unconfigured.data.lookup.configured, false)
+    assert.deepEqual(unconfigured.data.lookup.attempts, [])
   } finally {
     clearDocumentLookupCache()
     await new Promise((resolve) => provider.close(resolve))

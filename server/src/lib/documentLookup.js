@@ -50,7 +50,7 @@ async function requestJson(fetchImpl, url, init, timeoutMs) {
 
 async function queryApiPeru(document, kind, { fetchImpl, baseUrl, token, timeoutMs }) {
   const endpoint = `${baseUrl}/${kind === 'DNI' ? 'dni' : 'ruc'}`
-  const result = await requestJson(fetchImpl, endpoint, {
+  const response = await requestJson(fetchImpl, endpoint, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
@@ -59,54 +59,69 @@ async function queryApiPeru(document, kind, { fetchImpl, baseUrl, token, timeout
     },
     body: JSON.stringify(kind === 'DNI' ? { dni: document } : { ruc: document }),
   }, timeoutMs)
-  if (!result.ok || !result.data || result.data.success === false) return null
-  const info = result.data.data || {}
+  if (!response.ok || !response.data || response.data.success === false) {
+    return { result: null, outcome: outcomeFor(response) }
+  }
+  const info = response.data.data || {}
   if (kind === 'DNI') {
     const name = clean(info.nombre_completo) || joinName(info.apellido_paterno, info.apellido_materno, info.nombres)
-    if (!name) return null
-    return { document, name, address: null }
+    if (!name) return { result: null, outcome: 'error' }
+    return { result: { document, name, address: null }, outcome: 'found' }
   }
   const name = clean(info.nombre_o_razon_social) || clean(info.razon_social)
-  if (!name) return null
-  return { document, name, address: buildRucAddress(info) }
+  if (!name) return { result: null, outcome: 'error' }
+  return { result: { document, name, address: buildRucAddress(info) }, outcome: 'found' }
 }
 
 async function queryApisNet(document, kind, { fetchImpl, baseUrl, token, timeoutMs }) {
   const path = kind === 'DNI' ? '/v2/reniec/dni' : '/v2/sunat/ruc'
-  const result = await requestJson(fetchImpl, `${baseUrl}${path}?numero=${encodeURIComponent(document)}`, {
+  const response = await requestJson(fetchImpl, `${baseUrl}${path}?numero=${encodeURIComponent(document)}`, {
     headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
   }, timeoutMs)
-  if (!result.ok || !result.data) return null
-  const info = result.data.data || result.data
+  if (!response.ok || !response.data) return { result: null, outcome: outcomeFor(response) }
+  const info = response.data.data || response.data
   if (kind === 'DNI') {
     const name = clean(info.nombre) || joinName(info.apellidoPaterno, info.apellidoMaterno, info.nombres)
-    if (!name) return null
-    return { document, name, address: null }
+    if (!name) return { result: null, outcome: 'error' }
+    return { result: { document, name, address: null }, outcome: 'found' }
   }
   const name = clean(info.razonSocial) || clean(info.nombre_o_razon_social) || clean(info.razon_social)
-  if (!name) return null
-  return { document, name, address: buildRucAddress(info) }
+  if (!name) return { result: null, outcome: 'error' }
+  return { result: { document, name, address: buildRucAddress(info) }, outcome: 'found' }
 }
 
 async function queryDecolecta(document, kind, { fetchImpl, baseUrl, token, timeoutMs }) {
   const path = kind === 'DNI' ? '/v1/reniec/dni' : '/v1/sunat/ruc'
-  const result = await requestJson(fetchImpl, `${baseUrl}${path}?numero=${encodeURIComponent(document)}`, {
+  const response = await requestJson(fetchImpl, `${baseUrl}${path}?numero=${encodeURIComponent(document)}`, {
     headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
   }, timeoutMs)
-  if (!result.ok || !result.data) return null
+  if (!response.ok || !response.data) return { result: null, outcome: outcomeFor(response) }
   if (kind === 'DNI') {
-    const name = clean(result.data.full_name) || joinName(result.data.first_last_name, result.data.second_last_name, result.data.first_name)
-    if (!name) return null
-    return { document, name, address: null }
+    const name = clean(response.data.full_name) || joinName(response.data.first_last_name, response.data.second_last_name, response.data.first_name)
+    if (!name) return { result: null, outcome: 'error' }
+    return { result: { document, name, address: null }, outcome: 'found' }
   }
-  const name = clean(result.data.razon_social)
-  if (!name) return null
-  return { document, name, address: buildRucAddress(result.data) }
+  const name = clean(response.data.razon_social)
+  if (!name) return { result: null, outcome: 'error' }
+  return { result: { document, name, address: buildRucAddress(response.data) }, outcome: 'found' }
 }
 
 const FREE_PROVIDERS = {
   apiperu: { baseUrl: 'https://api.apiperu.dev', query: queryApiPeru },
   apisnet: { baseUrl: 'https://api.apis.net.pe', query: queryApisNet },
+}
+
+function outcomeFor(response) {
+  if (!response || response.status === 0) return 'unavailable'
+  if (response.status === 404) return 'not_found'
+  if (response.status === 401 || response.status === 403) return 'unauthorized'
+  if (response.status === 402 || response.status === 429) return 'quota'
+  if (response.status >= 500) return 'unavailable'
+  return 'error'
+}
+
+function firstValue(...values) {
+  return values.map(clean).find(Boolean) || ''
 }
 
 function lookupConfig(env) {
@@ -122,11 +137,11 @@ function lookupConfig(env) {
       provider,
       supported: Boolean(providerDefaults),
       baseUrl: (clean(env.FREE_DOCUMENT_API_URL) || providerDefaults?.baseUrl || '').replace(/\/+$/, ''),
-      token: clean(env.FREE_DOCUMENT_API_TOKEN),
+      token: firstValue(env.FREE_DOCUMENT_API_TOKEN, env.APIPERU_TOKEN, env.APIPERU_API_TOKEN, env.APISNET_TOKEN),
     },
     decolecta: {
       baseUrl: (clean(env.DECOLECTA_BASE_URL) || 'https://api.decolecta.com').replace(/\/+$/, ''),
-      token: clean(env.DECOLECTA_API_TOKEN),
+      token: firstValue(env.DECOLECTA_API_TOKEN, env.DECOLECTA_TOKEN, env.DECOLECTA_API_KEY),
     },
   }
 }
@@ -137,7 +152,7 @@ export function clearDocumentLookupCache() {
   cache.clear()
 }
 
-export async function lookupDocument(value, options = {}) {
+export async function lookupDocumentDetailed(value, options = {}) {
   const {
     env = process.env,
     fetchImpl = globalThis.fetch,
@@ -146,35 +161,62 @@ export async function lookupDocument(value, options = {}) {
   } = options
   const document = upper(value)
   const kind = documentKind(document)
-  if (!kind || typeof fetchImpl !== 'function') return null
+  const config = lookupConfig(env)
+  const freeConfigured = Boolean(config.free.token && config.free.supported && config.free.baseUrl)
+  const decolectaConfigured = Boolean(config.decolecta.token && config.decolecta.baseUrl)
+  const baseReport = {
+    result: null,
+    kind,
+    document,
+    configured: { free: freeConfigured, decolecta: decolectaConfigured },
+    attempts: [],
+  }
+  if (!kind || typeof fetchImpl !== 'function') return baseReport
 
   if (useCache) {
     const cached = cache.get(document)
-    if (cached && cached.expiresAt > now()) return cached.result ? { ...cached.result } : null
+    if (cached && cached.expiresAt > now()) {
+      return {
+        ...cached.report,
+        result: cached.report.result ? { ...cached.report.result } : null,
+        configured: { ...cached.report.configured },
+        attempts: cached.report.attempts.map((attempt) => ({ ...attempt })),
+      }
+    }
     if (cached) cache.delete(document)
   }
 
-  const config = lookupConfig(env)
   let result = null
+  const attempts = []
 
-  if (config.free.token && config.free.supported && config.free.baseUrl) {
+  if (freeConfigured) {
     const free = await FREE_PROVIDERS[config.free.provider].query(document, kind, {
       fetchImpl,
       baseUrl: config.free.baseUrl,
       token: config.free.token,
       timeoutMs: config.timeoutMs,
     })
-    if (free) result = { ...free, kind, source: 'free', provider: config.free.provider }
+    attempts.push({ source: 'free', provider: config.free.provider, outcome: free.outcome })
+    if (free.result) result = { ...free.result, kind, source: 'free', provider: config.free.provider }
   }
 
-  if (!result && config.decolecta.token) {
+  if (!result && decolectaConfigured) {
     const decolecta = await queryDecolecta(document, kind, {
       fetchImpl,
       baseUrl: config.decolecta.baseUrl,
       token: config.decolecta.token,
       timeoutMs: config.timeoutMs,
     })
-    if (decolecta) result = { ...decolecta, kind, source: 'decolecta', provider: 'decolecta' }
+    attempts.push({ source: 'decolecta', provider: 'decolecta', outcome: decolecta.outcome })
+    if (decolecta.result) result = { ...decolecta.result, kind, source: 'decolecta', provider: 'decolecta' }
+  }
+
+  const report = {
+    result,
+    kind,
+    document,
+    configured: { free: freeConfigured, decolecta: decolectaConfigured },
+    attempts,
   }
 
   if (useCache) {
@@ -182,8 +224,13 @@ export async function lookupDocument(value, options = {}) {
       const oldestKey = cache.keys().next().value
       if (oldestKey !== undefined) cache.delete(oldestKey)
     }
-    cache.set(document, { expiresAt: now() + (result ? HIT_TTL_MS : MISS_TTL_MS), result })
+    cache.set(document, { expiresAt: now() + (result ? HIT_TTL_MS : MISS_TTL_MS), report })
   }
 
-  return result
+  return report
+}
+
+export async function lookupDocument(value, options = {}) {
+  const report = await lookupDocumentDetailed(value, options)
+  return report.result
 }

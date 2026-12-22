@@ -9,7 +9,7 @@ import { cancelPendingSale, cashBalance, closeCash, reconcileSuspendedCash, conf
 import { posReport, reportCsv, reportXlsx } from '../lib/posReports.js'
 import { fiscalGateway } from '../lib/fiscalGateway.js'
 import { serializeCompany } from '../lib/shipmentsService.js'
-import { documentKind, lookupDocument } from '../lib/documentLookup.js'
+import { documentKind, lookupDocumentDetailed } from '../lib/documentLookup.js'
 import { amount } from '../../../src/utils/posMoney.js'
 
 const serializeCustomer = (customer) => ({
@@ -29,13 +29,21 @@ export function createPosRouter({ db = prisma } = {}) {
     const kind = documentKind(document)
     const customer = await db.customer.findUnique({ where: { document } })
     if (customer) return res.json({ found: true, saved: true, source: 'database', documentKind: kind, customer: serializeCustomer(customer) })
-    const external = kind ? await lookupDocument(document) : null
+    const report = kind ? await lookupDocumentDetailed(document) : null
+    const external = report?.result || null
+    const lookup = report ? {
+      configured: report.configured.free || report.configured.decolecta,
+      freeConfigured: report.configured.free,
+      decolectaConfigured: report.configured.decolecta,
+      attempts: report.attempts,
+    } : null
     if (external) {
       return res.json({
         found: true,
         saved: false,
         source: external.source,
         documentKind: external.kind,
+        lookup,
         customer: {
           id: null,
           document: external.document,
@@ -46,7 +54,7 @@ export function createPosRouter({ db = prisma } = {}) {
         },
       })
     }
-    res.json({ found: false, saved: false, source: null, documentKind: kind, customer: null })
+    res.json({ found: false, saved: false, source: null, documentKind: kind, lookup, customer: null })
   }))
   router.post('/customers', validate(customerCreateSchema), asyncHandler(async (req, res) => {
     try {
