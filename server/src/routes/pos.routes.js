@@ -9,6 +9,7 @@ import { cancelPendingSale, cashBalance, closeCash, reconcileSuspendedCash, conf
 import { posReport, reportCsv, reportXlsx } from '../lib/posReports.js'
 import { fiscalGateway } from '../lib/fiscalGateway.js'
 import { serializeCompany } from '../lib/shipmentsService.js'
+import { documentKind, lookupDocument } from '../lib/documentLookup.js'
 import { amount } from '../../../src/utils/posMoney.js'
 
 const serializeCustomer = (customer) => ({
@@ -24,8 +25,28 @@ export function createPosRouter({ db = prisma } = {}) {
   router.get('/customers/lookup', asyncHandler(async (req, res) => {
     const parsed = customerLookupSchema.safeParse(req.query)
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'DNI inválido.' })
-    const customer = await db.customer.findUnique({ where: { document: parsed.data.document } })
-    res.json({ found: Boolean(customer), customer: customer ? serializeCustomer(customer) : null })
+    const document = parsed.data.document
+    const kind = documentKind(document)
+    const customer = await db.customer.findUnique({ where: { document } })
+    if (customer) return res.json({ found: true, saved: true, source: 'database', documentKind: kind, customer: serializeCustomer(customer) })
+    const external = kind ? await lookupDocument(document) : null
+    if (external) {
+      return res.json({
+        found: true,
+        saved: false,
+        source: external.source,
+        documentKind: external.kind,
+        customer: {
+          id: null,
+          document: external.document,
+          name: external.name,
+          phone: null,
+          email: null,
+          address: external.address || null,
+        },
+      })
+    }
+    res.json({ found: false, saved: false, source: null, documentKind: kind, customer: null })
   }))
   router.post('/customers', validate(customerCreateSchema), asyncHandler(async (req, res) => {
     try {

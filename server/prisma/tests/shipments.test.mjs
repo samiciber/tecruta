@@ -1,5 +1,6 @@
 import { before, after, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
 import { createInventoryRuntime } from './helpers/inventory-runtime.mjs'
 
 let rt, base
@@ -148,4 +149,87 @@ test('envío por agencia jala los datos del cliente registrado por DNI', async (
   assert.equal((await request('/api/admin/shipments', { method: 'POST', body: {
     companyId: company.data.id, destination: 'Lima / Lima / Miraflores',
   } })).status, 400)
+})
+
+test('búsqueda de cliente por documento: base local, API gratis y respaldo Decolecta', async () => {
+  const providerCalls = []
+  const provider = createServer((req, res) => {
+    providerCalls.push(req.url)
+    res.setHeader('Content-Type', 'application/json')
+    if (req.method === 'POST' && (req.url === '/dni' || req.url === '/ruc')) {
+      let raw = ''
+      req.on('data', (chunk) => { raw += chunk })
+      req.on('end', () => {
+        if (raw.includes('70001111')) return res.end(JSON.stringify({ success: true, data: { nombre_completo: 'CLIENTE GRATIS QA' } }))
+        if (raw.includes('20123456789')) return res.end(JSON.stringify({ success: true, data: { nombre_o_razon_social: 'EMPRESA GRATIS QA', direccion: 'AV. PRUEBA 123', departamento: 'LIMA' } }))
+        res.statusCode = 404
+        res.end(JSON.stringify({ success: false, code: 'document_not_found' }))
+      })
+      return
+    }
+    if (req.url.startsWith('/v1/reniec/dni') && req.url.includes('70002222')) {
+      return res.end(JSON.stringify({ full_name: 'CLIENTE DECOLECTA QA', document_number: '70002222' }))
+    }
+    res.statusCode = 404
+    res.end(JSON.stringify({ message: 'not found' }))
+  })
+  await new Promise((resolve) => provider.listen(0, '127.0.0.1', resolve))
+  const providerUrl = 'http://127.0.0.1:' + provider.address().port
+  const envKeys = ['FREE_DOCUMENT_API_PROVIDER', 'FREE_DOCUMENT_API_URL', 'FREE_DOCUMENT_API_TOKEN', 'DECOLECTA_BASE_URL', 'DECOLECTA_API_TOKEN']
+  const previous = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]))
+  const { clearDocumentLookupCache } = await rt.load('server/src/lib/documentLookup.js')
+  process.env.FREE_DOCUMENT_API_PROVIDER = 'apiperu'
+  process.env.FREE_DOCUMENT_API_URL = providerUrl
+  process.env.FREE_DOCUMENT_API_TOKEN = 'free-qa-token'
+  process.env.DECOLECTA_BASE_URL = providerUrl
+  process.env.DECOLECTA_API_TOKEN = 'deco-qa-token'
+  try {
+    clearDocumentLookupCache()
+    const local = await request('/api/pos/customers', { method: 'POST', body: { document: '70111222', name: 'Cliente Local QA' } })
+    assert.equal(local.status, 201)
+    const saved = await request('/api/pos/customers/lookup?document=70111222')
+    assert.equal(saved.status, 200)
+    assert.equal(saved.data.found, true)
+    assert.equal(saved.data.saved, true)
+    assert.equal(saved.data.source, 'database')
+    assert.equal(saved.data.customer.id, local.data.id)
+    assert.equal(providerCalls.length, 0)
+
+    const free = await request('/api/pos/customers/lookup?document=70001111')
+    assert.equal(free.status, 200)
+    assert.equal(free.data.found, true)
+    assert.equal(free.data.saved, false)
+    assert.equal(free.data.source, 'free')
+    assert.equal(free.data.customer.id, null)
+    assert.equal(free.data.customer.name, 'CLIENTE GRATIS QA')
+
+    const decolecta = await request('/api/pos/customers/lookup?document=70002222')
+    assert.equal(decolecta.status, 200)
+    assert.equal(decolecta.data.found, true)
+    assert.equal(decolecta.data.saved, false)
+    assert.equal(decolecta.data.source, 'decolecta')
+    assert.equal(decolecta.data.customer.id, null)
+    assert.equal(decolecta.data.customer.name, 'CLIENTE DECOLECTA QA')
+
+    const ruc = await request('/api/pos/customers/lookup?document=20123456789')
+    assert.equal(ruc.data.found, true)
+    assert.equal(ruc.data.source, 'free')
+    assert.equal(ruc.data.customer.name, 'EMPRESA GRATIS QA')
+    assert.equal(ruc.data.customer.address, 'AV. PRUEBA 123, LIMA')
+    assert.equal(ruc.data.documentKind, 'RUC')
+
+    const none = await request('/api/pos/customers/lookup?document=70003333')
+    assert.equal(none.status, 200)
+    assert.equal(none.data.found, false)
+    assert.equal(none.data.saved, false)
+    assert.equal(none.data.source, null)
+    assert.equal(none.data.customer, null)
+  } finally {
+    clearDocumentLookupCache()
+    await new Promise((resolve) => provider.close(resolve))
+    for (const key of envKeys) {
+      if (previous[key] === undefined) delete process.env[key]
+      else process.env[key] = previous[key]
+    }
+  }
 })

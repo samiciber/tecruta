@@ -138,6 +138,7 @@ export default function AdminShipments() {
 
   const selectedCompany = companies.find((company) => company.id === form.companyId)
   const isShalom = isShalomCompany(selectedCompany?.name)
+  const customerDocumentIsRuc = /^\d{11}$/.test(customer.document.trim())
   const filteredAgencies = useMemo(() => {
     const query = agencyQuery.trim().toLowerCase()
     if (!query) return SHALOM_AGENCIES
@@ -215,19 +216,34 @@ export default function AdminShipments() {
     setCustomerLookup({ status: 'searching', message: '' })
     try {
       const result = await api.pos.lookupCustomer(document, token)
-      if (result.found && result.customer) {
-        const found = result.customer
+      const found = result.customer
+      if (result.found && found && found.id) {
         setCustomer({ id: found.id, document: found.document, name: found.name, phone: found.phone || '', address: found.address || '', email: found.email || '' })
         setCustomerLookup({ status: 'found', message: 'Cliente encontrado en la base de datos.' })
         setCustomerCreating(false)
+      } else if (result.found && found) {
+        const registry = /^\d{11}$/.test(document) ? 'SUNAT' : 'RENIEC'
+        const provider = result.source === 'decolecta' ? 'Decolecta' : 'API gratis'
+        setCustomer({ id: '', document: found.document || document.toUpperCase(), name: found.name || '', phone: '', address: found.address || '', email: '' })
+        setCustomerLookup({ status: 'provider', message: `Datos encontrados en ${registry} (${provider}). Revisa y completa para guardar el cliente.` })
+        setCustomerCreating(true)
       } else {
         setCustomer({ ...emptyCustomer, document: document.toUpperCase() })
         setCustomerLookup({ status: 'missing', message: 'No se encontró un cliente con ese DNI.' })
+        setCustomerCreating(false)
       }
     } catch (err) {
       setCustomerLookup({ status: 'idle', message: '' })
       toast?.showToast(err.message, 'error')
     }
+  }
+
+  const cancelNewCustomer = () => {
+    if (customerLookup.status === 'provider') {
+      setCustomer({ ...emptyCustomer, document: customer.document })
+      setCustomerLookup({ status: 'missing', message: 'No se encontró un cliente registrado con ese DNI.' })
+    }
+    setCustomerCreating(false)
   }
 
   const saveNewCustomer = async () => {
@@ -236,7 +252,7 @@ export default function AdminShipments() {
       return
     }
     if (!customer.name.trim()) {
-      toast?.showToast('Ingresa el nombre del cliente.', 'error')
+      toast?.showToast(customerDocumentIsRuc ? 'Ingresa la razón social del cliente.' : 'Ingresa el nombre del cliente.', 'error')
       return
     }
     setSavingCustomer(true)
@@ -545,7 +561,7 @@ export default function AdminShipments() {
                 {customerLookup.status === 'found' && customer.id && (
                   <div className="mt-3 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100">
                     <p className="font-semibold">Cliente registrado: {customer.name}</p>
-                    <p className="mt-1 text-xs">DNI {customer.document}{customer.phone ? ` · Tel. ${customer.phone}` : ''}{customer.email ? ` · ${customer.email}` : ''}</p>
+                    <p className="mt-1 text-xs">{customerDocumentIsRuc ? 'RUC' : 'DNI'} {customer.document}{customer.phone ? ` · Tel. ${customer.phone}` : ''}{customer.email ? ` · ${customer.email}` : ''}</p>
                     {customer.address && <p className="mt-1 text-xs">{customer.address}</p>}
                   </div>
                 )}
@@ -559,14 +575,19 @@ export default function AdminShipments() {
                 )}
                 {customerCreating && (
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <Field label="Nombre del cliente">
+                    {customerLookup.status === 'provider' && customerLookup.message && (
+                      <div className="rounded-xl border border-sky-300 bg-sky-50 p-3 text-xs text-sky-950 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100 sm:col-span-2">
+                        {customerLookup.message}
+                      </div>
+                    )}
+                    <Field label={customerDocumentIsRuc ? 'Razón social' : 'Nombre del cliente'}>
                       <input
-                        aria-label="Nombre del cliente"
+                        aria-label={customerDocumentIsRuc ? 'Razón social del cliente' : 'Nombre del cliente'}
                         className="input-tr"
                         value={customer.name}
                         maxLength={120}
                         onChange={(event) => setCustomer((current) => ({ ...current, name: event.target.value }))}
-                        placeholder="Nombre y apellido"
+                        placeholder={customerDocumentIsRuc ? 'Razón social' : 'Nombre y apellido'}
                       />
                     </Field>
                     <Field label="Teléfono">
@@ -604,7 +625,7 @@ export default function AdminShipments() {
                       <button type="button" className="btn-primary" onClick={() => void saveNewCustomer()} disabled={savingCustomer}>
                         {savingCustomer ? 'Guardando…' : 'Guardar cliente'}
                       </button>
-                      <button type="button" className="btn-secondary" onClick={() => setCustomerCreating(false)}>
+                      <button type="button" className="btn-secondary" onClick={() => cancelNewCustomer()}>
                         Cancelar
                       </button>
                     </div>

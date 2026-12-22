@@ -105,6 +105,7 @@ function PosWorkspace({ user, token }) {
   const visibleSales = sales.filter(sale => (!salesStatus || sale.status === salesStatus) && [sale.id, sale.customerName, sale.orderId].join(' ').toLocaleLowerCase('es-PE').includes(salesQuery.trim().toLocaleLowerCase('es-PE')))
   useEffect(() => { const selected = new URLSearchParams(location.search).get('venta'); if (selected) setSelectedSale(sales.find(row => row.id === selected) || null) }, [location.search, sales])
   const frozen = busy || Boolean(attempt) || loadingWeb || recovering || Boolean(recoverable) || Boolean(recoveryProblem)
+  const customerDocumentIsRuc = /^\d{11}$/.test(customer.document.trim())
   const shippingReady = !shipping.enabled || Boolean(customer.id && shipping.companyId && shipping.department && shipping.province && shipping.district)
   const subtotal = cart.reduce((sum, line) => sum + safe(line.price) * BigInt(Number.isInteger(line.quantity) ? line.quantity : 0), 0n)
   const total = pendingSale ? safe(pendingSale.total) : webOrder ? safe(webOrder.total) : subtotal >= safe(discount) ? subtotal - safe(discount) : 0n
@@ -246,22 +247,37 @@ function PosWorkspace({ user, token }) {
     setCustomerLookup({ status: 'searching', message: '' })
     try {
       const result = await api.pos.lookupCustomer(document, token)
-      if (result.found && result.customer) {
-        setCustomer({ id: result.customer.id, document: result.customer.document, name: result.customer.name, phone: result.customer.phone || '', address: result.customer.address || '', email: result.customer.email || '' })
+      const found = result.customer
+      if (result.found && found && found.id) {
+        setCustomer({ id: found.id, document: found.document, name: found.name, phone: found.phone || '', address: found.address || '', email: found.email || '' })
         setCustomerLookup({ status: 'found', message: 'Cliente encontrado en la base de datos.' })
         setCustomerCreating(false)
+      } else if (result.found && found) {
+        const registry = /^\d{11}$/.test(document) ? 'SUNAT' : 'RENIEC'
+        const provider = result.source === 'decolecta' ? 'Decolecta' : 'API gratis'
+        setCustomer({ id: '', document: found.document || document.toUpperCase(), name: found.name || '', phone: '', address: found.address || '', email: '' })
+        setCustomerLookup({ status: 'provider', message: `Datos encontrados en ${registry} (${provider}). Revisa y completa para guardar el cliente.` })
+        setCustomerCreating(true)
       } else {
         setCustomer({ id: '', document: document.toUpperCase(), name: '', phone: '', address: '', email: '' })
         setCustomerLookup({ status: 'missing', message: 'No se encontró un cliente con ese DNI.' })
+        setCustomerCreating(false)
       }
     } catch (error) {
       setCustomerLookup({ status: 'idle', message: '' })
       notify(error.message, 'error')
     }
   }
+  const cancelNewCustomer = () => {
+    if (customerLookup.status === 'provider') {
+      setCustomer({ id: '', document: customer.document, name: '', phone: '', address: '', email: '' })
+      setCustomerLookup({ status: 'missing', message: 'No se encontró un cliente registrado con ese DNI.' })
+    }
+    setCustomerCreating(false)
+  }
   const saveNewCustomer = async () => {
     if (!customer.document.trim()) return notify('Ingresa el DNI o documento del cliente.', 'error')
-    if (!customer.name.trim()) return notify('Ingresa el nombre del cliente.', 'error')
+    if (!customer.name.trim()) return notify(customerDocumentIsRuc ? 'Ingresa la razón social del cliente.' : 'Ingresa el nombre del cliente.', 'error')
     setSavingCustomer(true)
     try {
       const created = await api.pos.createCustomer({
@@ -573,7 +589,7 @@ function PosWorkspace({ user, token }) {
                   {customerLookup.status === 'found' && customer.id && (
                     <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100 sm:col-span-2">
                       <p className="font-semibold">Cliente registrado: {customer.name}</p>
-                      <p className="mt-1 text-xs">DNI {customer.document}{customer.phone ? ` · Tel. ${customer.phone}` : ''}{customer.email ? ` · ${customer.email}` : ''}</p>
+                      <p className="mt-1 text-xs">{customerDocumentIsRuc ? 'RUC' : 'DNI'} {customer.document}{customer.phone ? ` · Tel. ${customer.phone}` : ''}{customer.email ? ` · ${customer.email}` : ''}</p>
                       {customer.address && <p className="mt-1 text-xs">{customer.address}</p>}
                     </div>
                   )}
@@ -585,8 +601,13 @@ function PosWorkspace({ user, token }) {
                   )}
                   {customerCreating && (
                     <>
-                      <label className="pos-label">Nombre del cliente
-                        <input aria-label="Nombre del cliente" className="pos-input" value={customer.name} maxLength={120} onChange={e => setCustomer(current => ({ ...current, name: e.target.value }))} placeholder="Nombre y apellido" />
+                      {customerLookup.status === 'provider' && customerLookup.message && (
+                        <div className="rounded-xl border border-sky-300 bg-sky-50 p-3 text-xs text-sky-950 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100 sm:col-span-2">
+                          {customerLookup.message}
+                        </div>
+                      )}
+                      <label className="pos-label">{customerDocumentIsRuc ? 'Razón social' : 'Nombre del cliente'}
+                        <input aria-label={customerDocumentIsRuc ? 'Razón social del cliente' : 'Nombre del cliente'} className="pos-input" value={customer.name} maxLength={120} onChange={e => setCustomer(current => ({ ...current, name: e.target.value }))} placeholder={customerDocumentIsRuc ? 'Razón social' : 'Nombre y apellido'} />
                       </label>
                       <label className="pos-label">Teléfono
                         <input aria-label="Teléfono del cliente" className="pos-input" value={customer.phone} maxLength={40} onChange={e => setCustomer(current => ({ ...current, phone: e.target.value }))} placeholder="Teléfono" />
@@ -599,7 +620,7 @@ function PosWorkspace({ user, token }) {
                       </label>
                       <div className="flex flex-wrap gap-2 sm:col-span-2">
                         <button type="button" className="pos-primary" onClick={() => void saveNewCustomer()} disabled={savingCustomer}>{savingCustomer ? 'Guardando…' : 'Guardar cliente'}</button>
-                        <button type="button" className="pos-secondary" onClick={() => setCustomerCreating(false)}>Cancelar</button>
+                        <button type="button" className="pos-secondary" onClick={() => cancelNewCustomer()}>Cancelar</button>
                       </div>
                     </>
                   )}
