@@ -50,14 +50,18 @@ async function requestJson(fetchImpl, url, init, timeoutMs) {
 
 async function queryApiPeru(document, kind, { fetchImpl, baseUrl, token, timeoutMs }) {
   const endpoint = `${baseUrl}/${kind === 'DNI' ? 'dni' : 'ruc'}`
+  // La API de ApiPeruDev valida correctamente el documento cuando se envía
+  // como formulario (application/x-www-form-urlencoded), aunque su ejemplo
+  // de documentación muestre JSON.
+  const form = new URLSearchParams({ [kind === 'DNI' ? 'dni' : 'ruc']: document })
   const response = await requestJson(fetchImpl, endpoint, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(kind === 'DNI' ? { dni: document } : { ruc: document }),
+    body: form.toString(),
   }, timeoutMs)
   if (!response.ok || !response.data || response.data.success === false) {
     return { result: null, outcome: outcomeFor(response) }

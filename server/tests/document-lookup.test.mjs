@@ -38,7 +38,8 @@ test('consulta primero la API gratis y no llama a Decolecta si encuentra el DNI'
   assert.equal(calls[0].url, 'https://api.apiperu.dev/dni')
   assert.equal(calls[0].init.method, 'POST')
   assert.equal(calls[0].init.headers.Authorization, 'Bearer free-token')
-  assert.deepEqual(JSON.parse(calls[0].init.body), { dni: '44556677' })
+  assert.equal(calls[0].init.headers['Content-Type'], 'application/x-www-form-urlencoded')
+  assert.equal(calls[0].init.body, 'dni=44556677')
 })
 
 test('la API gratis devuelve nombre y dirección para RUC', async () => {

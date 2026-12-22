@@ -161,6 +161,10 @@ test('búsqueda de cliente por documento: base local, API gratis y respaldo Deco
       let raw = ''
       req.on('data', (chunk) => { raw += chunk })
       req.on('end', () => {
+        if (!String(req.headers['content-type'] || '').includes('application/x-www-form-urlencoded')) {
+          res.statusCode = 400
+          return res.end(JSON.stringify({ success: false, code: 'invalid_input', message: 'Formato inválido' }))
+        }
         if (raw.includes('70001111')) return res.end(JSON.stringify({ success: true, data: { nombre_completo: 'CLIENTE GRATIS QA' } }))
         if (raw.includes('20123456789')) return res.end(JSON.stringify({ success: true, data: { nombre_o_razon_social: 'EMPRESA GRATIS QA', direccion: 'AV. PRUEBA 123', departamento: 'LIMA' } }))
         res.statusCode = 404
