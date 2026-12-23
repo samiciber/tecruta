@@ -79,19 +79,33 @@ export default function AdminPaymentMethods() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
+  const [posConfig, setPosConfig] = useState(null)
+  const [savingMixed, setSavingMixed] = useState(false)
 
   useEffect(() => {
     setLoading(true)
     setError('')
-    api.admin
-      .getPaymentMethods(token)
-      .then(setMethods)
+    Promise.all([api.admin.getPaymentMethods(token), api.pos.config(token)])
+      .then(([nextMethods, nextConfig]) => { setMethods(nextMethods); setPosConfig(nextConfig) })
       .catch((err) => { setError(err.message); toast?.showToast(err.message, 'error') })
       .finally(() => setLoading(false))
   }, [token, retry])
 
   const handleSaved = (updated) => {
     setMethods((list) => list.map((m) => (m.key === updated.key ? updated : m)))
+  }
+
+  const toggleMixed = async (checked) => {
+    setSavingMixed(true)
+    try {
+      const updated = await api.pos.setConfig({ allowMixed: checked }, token)
+      setPosConfig(updated)
+      toast?.showToast(checked ? 'Pagos combinados activados.' : 'Pagos combinados desactivados.', 'success')
+    } catch (err) {
+      toast?.showToast(err.message, 'error')
+    } finally {
+      setSavingMixed(false)
+    }
   }
 
   if (loading) return <p className="text-sm text-ink-soft dark:text-paper/60">Cargando métodos de pago…</p>
@@ -101,9 +115,25 @@ export default function AdminPaymentMethods() {
       <SectionHeader
         id="payments-title"
         title="Métodos de pago"
-        description="Activa o edita los datos de pago que usan la tienda y el POS. Los pagos combinados se activan o desactivan en POS → Reportes."
+        description="Activa o edita los datos de pago que usan la tienda y el POS. Configura aquí si se permiten pagos combinados."
       />
       {error && <p role="alert" className="text-sm text-signal-red">{error} <button type="button" onClick={() => setRetry(value => value + 1)} className="underline">Reintentar</button></p>}
+      <div className="card-surface p-4">
+        <label className="flex items-start gap-3 text-sm text-ink dark:text-paper">
+          <input
+            type="checkbox"
+            aria-label="Permitir pagos combinados en el POS"
+            checked={Boolean(posConfig?.allowMixed)}
+            disabled={!posConfig || savingMixed}
+            onChange={(event) => void toggleMixed(event.target.checked)}
+            className="mt-1 h-4 w-4"
+          />
+          <span>
+            <strong className="block">Permitir pagos combinados en el POS</strong>
+            <small className="block text-xs text-ink-soft dark:text-paper/60">Permite dividir una venta entre efectivo, Yape, Plin o transferencia. Si está desactivado, cada venta se cobra con un solo método.</small>
+          </span>
+        </label>
+      </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       {methods.map((method) => (
         <PaymentMethodCard key={method.key} method={method} token={token} onSaved={handleSaved} />

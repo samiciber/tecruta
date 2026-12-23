@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { BarChart3, Barcode, Camera, CheckCircle2, Copy, CreditCard, Download, FlaskConical, Package, Plus, Printer, RefreshCw, Search, ShoppingBag, Trash2, Truck } from 'lucide-react'
+import { Barcode, Camera, CheckCircle2, Copy, CreditCard, Download, FlaskConical, Package, Plus, Printer, RefreshCw, Search, ShoppingBag, Trash2, Truck } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth.js'
 import { api } from '../../services/api.js'
 import { documentConsultLabel, externalLookupFailureMessage, externalLookupSuccessMessage } from '../../utils/documentLookupFeedback.js'
@@ -21,9 +21,6 @@ const safe = value => { try { return cents(String(value || '0')) } catch { retur
 const sol = value => `S/ ${Number(value || 0).toFixed(2)}`
 const date = value => value ? new Date(value).toLocaleString('es-PE', { timeZone: 'America/Lima' }) : '—'
 const statusLabel = { PENDING: 'Pago pendiente', CONFIRMED: 'Confirmada', CANCELLED: 'Pendiente cancelada', RETURNED: 'Devuelta', VOIDED: 'Anulada' }
-const reportLabels = { id: 'Referencia', saleId: 'Venta', userId: 'Responsable', orderId: 'Pedido web', fecha: 'Fecha (Lima)', status: 'Estado', customer: 'Cliente', subtotal: 'Subtotal', discount: 'Descuento', total: 'Total', refunded: 'Devuelto', net: 'Neto', approvedById: 'Aprobó descuento', historicalCost: 'Costo histórico', profit: 'Utilidad', method: 'Método', amount: 'Importe', received: 'Recibido', change: 'Vuelto', reference: 'Referencia de pago', productId: 'Producto', sku: 'SKU', name: 'Nombre', quantity: 'Unidades', returned: 'Devueltas', gross: 'Venta neta de descuento', reason: 'Motivo', kind: 'Operación', stock: 'Stock', envioAgencia: 'Envío agencia', departamento: 'Departamento', provincia: 'Provincia', distrito: 'Distrito', descuentaStock: 'Descuenta stock', paraProvincia: 'Para provincia', dni: 'DNI / Documento', telefono: 'Teléfono', direccion: 'Dirección', correo: 'Correo' }
-const reportFileNames = { sales: 'ventas', payments: 'pagos', products: 'productos', refunds: 'devoluciones', 'low-stock': 'stock-bajo' }
-const monetaryColumns = new Set(['subtotal', 'discount', 'total', 'refunded', 'net', 'amount', 'received', 'change', 'gross'])
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 const monthRange = () => { const to = today(); return { from: `${to.slice(0, 8)}01`, to } }
 const previousMonthRange = () => {
@@ -70,7 +67,7 @@ function PosWorkspace({ user, token }) {
   const isAdmin = user.role === 'ADMIN'
   const navigate = useNavigate(), location = useLocation()
   const rawSection = location.pathname.split('/')[2] || 'venta'
-  const section = rawSection === 'caja' ? 'venta' : rawSection
+  const section = rawSection === 'caja' ? 'venta' : rawSection === 'reportes' ? 'ventas' : rawSection
   const scanner = useRef(null), searchRef = useRef(null), scanQueue = useRef(Promise.resolve()), busyRef = useRef(false)
   const autoLoadedOrder = useRef('')
   const [config, setConfig] = useState({ methods: [], allowMixed: true })
@@ -83,7 +80,6 @@ function PosWorkspace({ user, token }) {
   })
   const [testMode, setTestMode] = useState(false)
   const [cameraOpen, setCameraOpen] = useState(false)
-  const [operators, setOperators] = useState([])
   const [sales, setSales] = useState([])
   const [companies, setCompanies] = useState([])
   const [shipping, setShipping] = useState({ enabled: false, isProvince: true, companyId: '', department: '', province: '', district: '', agencyAddress: '' })
@@ -109,8 +105,6 @@ function PosWorkspace({ user, token }) {
   const [recovering, setRecovering] = useState(false), [reviewRecovery, setReviewRecovery] = useState(false)
   const draftId = useRef(initialRecovery.draft?.id || crypto.randomUUID())
   const [refund, setRefund] = useState({ kind: 'RETURN', method: 'cashOnDelivery', reason: '', reference: '', verified: false, lines: {} })
-  const [filters, setFilters] = useWorkspacePreference('pos-report-filters', { type: 'sales', from: today(), to: today(), userId: '', method: '', productId: '' }, value => value && ['sales', 'payments', 'products', 'refunds', 'low-stock'].includes(value.type) && typeof value.from === 'string' && typeof value.to === 'string')
-  const [report, setReport] = useState(null), [fiscal, setFiscal] = useState(null)
   const [salesQuery, setSalesQuery] = useWorkspacePreference('pos-sales-search', '')
   const [salesStatus, setSalesStatus] = useWorkspacePreference('pos-sales-status', '')
   const [salesRange, setSalesRange] = useWorkspacePreference('pos-sales-report-range', monthRange(), validSalesRange)
@@ -163,7 +157,10 @@ function PosWorkspace({ user, token }) {
   }
   const notify = (text, kind = 'info') => setMessage({ text, kind })
   useEffect(() => { setMessage(null) }, [section])
-  useEffect(() => { if (rawSection === 'caja') navigate('/pos', { replace: true }) }, [rawSection, navigate])
+  useEffect(() => {
+    if (rawSection === 'caja') navigate('/pos', { replace: true })
+    if (rawSection === 'reportes') navigate('/pos/ventas', { replace: true })
+  }, [rawSection, navigate])
   useEffect(() => {
     if (section === 'venta') return
     setCameraOpen(false)
@@ -174,9 +171,8 @@ function PosWorkspace({ user, token }) {
     if (window.matchMedia('(min-width: 1024px)').matches) window.requestAnimationFrame(() => scanner.current?.focus())
   }, [section, pendingSale, webOrder])
   const refresh = useCallback(async () => {
-    const [nextConfig, nextSales, nextFiscal, nextOperators, nextCompanies] = await Promise.all([api.pos.config(token), api.pos.sales(token), api.pos.fiscal(token), api.inventory.listOperators(token), api.pos.courierCompanies(token).catch(() => [])])
-    setConfig(nextConfig); setSales(nextSales); setFiscal(nextFiscal)
-    setOperators(nextOperators)
+    const [nextConfig, nextSales, nextCompanies] = await Promise.all([api.pos.config(token), api.pos.sales(token), api.pos.courierCompanies(token).catch(() => [])])
+    setConfig(nextConfig); setSales(nextSales)
     setCompanies(nextCompanies)
   }, [token])
   useEffect(() => { refresh().catch(error => notify(error.message, 'error')) }, [refresh])
@@ -226,10 +222,6 @@ function PosWorkspace({ user, token }) {
     return () => { active = false }
   }, [])
   useWorkspaceScroll(sales.length > 0)
-  useEffect(() => {
-    const requested = new URLSearchParams(location.search).get('tipo')
-    if (['sales','payments','products','refunds','low-stock'].includes(requested)) setFilters(current => ({ ...current, type: requested }))
-  }, [location.search, setFilters])
   useEffect(() => {
     if (testMode) { try { clearDraft(user.id, draftId.current) } catch { /* Modo prueba sin borrador real. */ } return }
     if (recoverable || recoveryProblem || attempt || recovering) return
@@ -555,9 +547,6 @@ function PosWorkspace({ user, token }) {
     if (!window.confirm('Registrar devolución y reembolso. El stock vendible se actualizará una sola vez.')) return
     run(`/sales/${selectedSale.id}/refunds`, { requestId: crypto.randomUUID(), kind: refund.kind, method: refund.method, reference: refund.reference || null, reason: refund.reason, verified: true, expectedAmount: amount(expectedRefund), items })
   }
-  const showReport = async () => { try { setReport(await api.pos.reports(filters, token)) } catch (error) { notify(error.message, 'error') } }
-  const exportReport = async () => { try { const blob = await api.pos.export(filters, token); const href = URL.createObjectURL(blob), link = document.createElement('a'); link.href = href; link.download = `tecruta-${reportFileNames[filters.type] || filters.type}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(href), 1000) } catch (error) { notify(error.message, 'error') } }
-  const exportExcelReport = async () => { try { const blob = await api.pos.exportExcel(filters, token); const href = URL.createObjectURL(blob), link = document.createElement('a'); link.href = href; link.download = `tecruta-${reportFileNames[filters.type] || filters.type}-${today()}.xlsx`; link.click(); setTimeout(() => URL.revokeObjectURL(href), 1000) } catch (error) { notify(error.message, 'error') } }
   const openSale = async id => {
     try {
       const sale = sales.find(row => row.id === id) || await api.pos.sale(id, token)
@@ -582,7 +571,7 @@ function PosWorkspace({ user, token }) {
   const leave = () => true // Draft/attempt recovery is durable and scoped to this account.
   return <WorkspaceShell beforeLeave={leave}><div className="pos-app">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <nav aria-label="Punto de venta" className="flex flex-wrap gap-2">{[['/pos', ShoppingBag, 'Venta actual'], ['/pos/ventas', CreditCard, 'Ventas y devoluciones'], ['/pos/reportes', BarChart3, 'Reportes']].map(([to, Icon, label])=><NavLink key={to} to={to} end className={({isActive})=>`pos-secondary ${isActive ? 'border-blue-500 text-blue-700 dark:text-blue-300' : ''}`}><Icon size={16} aria-hidden="true" />{label}</NavLink>)}</nav>
+        <nav aria-label="Punto de venta" className="flex flex-wrap gap-2">{[['/pos', ShoppingBag, 'Venta actual'], ['/pos/ventas', CreditCard, 'Ventas y devoluciones']].map(([to, Icon, label])=><NavLink key={to} to={to} end className={({isActive})=>`pos-secondary ${isActive ? 'border-blue-500 text-blue-700 dark:text-blue-300' : ''}`}><Icon size={16} aria-hidden="true" />{label}</NavLink>)}</nav>
         {isAdmin && section === 'venta' && <button type="button" onClick={toggleTestMode} aria-pressed={testMode} className={`pos-secondary inline-flex items-center gap-2 ${testMode ? 'border-amber-500 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100' : ''}`}><FlaskConical size={16} aria-hidden="true" />{testMode ? 'Salir de prueba' : 'Modo prueba'}</button>}
       </div>
       <main id="contenido-panel" className="min-w-0 space-y-4">
@@ -842,12 +831,6 @@ function PosWorkspace({ user, token }) {
             {isAdmin && selectedSale.status === 'CONFIRMED' && <fieldset disabled={frozen} className="mt-6 space-y-4 border-t border-slate-200 pt-5 dark:border-slate-700"><h3 className="font-bold">Devolución o anulación</h3><p className="text-xl font-bold" data-testid="refund-amount">Reembolso a realizar: {sol(amount(expectedRefund))}</p><div className="overflow-x-auto"><table className="pos-table"><thead><tr><th>Producto</th><th>Vendidas / devueltas</th><th>Devolver</th><th>Vendible</th></tr></thead><tbody>{selectedSale.items.map(line => { const returned = line.returns.reduce((sum, item) => sum + item.quantity, 0); const choice = refund.lines[line.id] || { quantity: 0, restock: true }; return <tr key={line.id}><td>{line.name}</td><td>{line.quantity} / {returned}</td><td><input aria-label={`Devolver ${line.name}`} type="number" min={0} max={line.quantity - returned} className="pos-input w-20" value={choice.quantity} onChange={e => setRefund(current => ({ ...current, lines: { ...current.lines, [line.id]: { ...choice, quantity: e.target.value } } }))} /></td><td><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={choice.restock} onChange={e => setRefund(current => ({ ...current, lines: { ...current.lines, [line.id]: { ...choice, restock: e.target.checked } } }))} />Vuelve a stock</label></td></tr> })}</tbody></table></div><p className="text-xs text-slate-500 dark:text-slate-400">Si está dañado, desmarca “Vuelve a stock”. Se conserva la entrada y la salida por daño sin aumentar stock vendible. El servidor calcula el reembolso con el descuento original.</p><div className="grid gap-3 sm:grid-cols-2"><label className="pos-label">Operación<select aria-label="Operación de devolución" className="pos-input" value={refund.kind} onChange={e => setRefund(current => ({ ...current, kind: e.target.value }))}><option value="RETURN">Devolución parcial o total</option><option value="VOID">Anulación: todas las unidades restantes</option></select></label><label className="pos-label">Método de reembolso<select aria-label="Método de reembolso" className="pos-input" value={refund.method} onChange={e => setRefund(current => ({ ...current, method: e.target.value }))}>{config.methods.map(method => <option key={method.key} value={method.key}>{methodLabel[method.key]}</option>)}</select></label><label className="pos-label">Motivo<input aria-label="Motivo de devolución" className="pos-input" value={refund.reason} maxLength={240} onChange={e => setRefund(current => ({ ...current, reason: e.target.value }))} /></label><label className="pos-label">Referencia del reembolso<input className="pos-input" value={refund.reference} maxLength={120} onChange={e => setRefund(current => ({ ...current, reference: e.target.value }))} /></label></div><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={refund.verified} onChange={e => setRefund(current => ({ ...current, verified: e.target.checked }))} />Realicé y verifiqué el reembolso por el método seleccionado.</label><button className="pos-primary" onClick={submitRefund} disabled={!refund.verified}>Registrar devolución y reembolso</button></fieldset>}
             {selectedSale.refunds.map(row => <div key={row.id} className="mt-3 rounded-xl bg-slate-100 p-3 text-sm dark:bg-slate-800"><strong>{row.kind === 'VOID' ? 'Anulación' : 'Devolución'} · {sol(row.amount)} · {methodLabel[row.method]}</strong><p>{row.reason}</p><small>{date(row.createdAt)} · {row.userId} · {row.id}</small></div>)}
           </Panel>}
-        </>}
-        {section === 'reportes' && <>
-          <div><p className="pos-eyebrow">CONTROL Y CONCILIACIÓN</p><h1 className="text-2xl font-bold">Reportes del negocio</h1></div>
-          <Panel title="Filtros" subtitle="America/Lima. Los importes son registros del negocio, no confirmación automática del banco."><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"><label className="pos-label">Reporte<select aria-label="Reporte" className="pos-input" value={filters.type} onChange={e => setFilters(current => ({ ...current, type: e.target.value }))}>{[['sales','Ventas'],['payments','Pagos por método'],['products','Ventas por producto'],['refunds','Devoluciones'],['low-stock','Stock bajo']].map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label><label className="pos-label">Desde<input className="pos-input" type="date" value={filters.from} onChange={e => setFilters(current => ({ ...current, from: e.target.value }))} /></label><label className="pos-label">Hasta<input className="pos-input" type="date" value={filters.to} onChange={e => setFilters(current => ({ ...current, to: e.target.value }))} /></label><label className="pos-label">Método<select className="pos-input" value={filters.method} onChange={e => setFilters(current => ({ ...current, method: e.target.value }))}><option value="">Todos</option>{Object.entries(methodLabel).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>{isAdmin && <label className="pos-label">Usuario<select aria-label="Usuario del reporte" className="pos-input" value={filters.userId} onChange={e => setFilters(current => ({ ...current, userId: e.target.value }))}><option value="">Todos los usuarios</option>{operators.map(operator => <option key={operator.id} value={operator.id}>{operator.nombre} {operator.apellido}</option>)}</select></label>}<label className="pos-label">Buscar producto<input aria-label="Buscar producto del reporte" className="pos-input" value={query} onChange={e => { setQuery(e.target.value); setFilters(current => ({ ...current, productId: '' })) }} placeholder="Nombre o SKU (mín. 2 letras)" /></label><label className="pos-label">Producto<select aria-label="Producto del reporte" className="pos-input" value={filters.productId} onChange={e => setFilters(current => ({ ...current, productId: e.target.value }))}><option value="">Todos los productos</option>{found.map(product => <option key={product.id} value={product.id}>{product.name} ({product.sku})</option>)}</select></label></div><div className="mt-4 flex flex-wrap gap-2"><button className="pos-primary" onClick={showReport}>Consultar reporte</button><button className="pos-secondary" onClick={exportExcelReport}>Exportar Excel</button><button className="pos-secondary" onClick={exportReport}>Exportar CSV</button><button className="pos-secondary" onClick={() => refresh().catch(error => notify(error.message, 'error'))}><RefreshCw size={15} /> Actualizar</button></div></Panel>
-          {report && <Panel title="Resultados" subtitle={`${report.rows.length} registros · ${report.timeZone}`}><p className="mb-3 text-sm text-slate-500 dark:text-slate-400">{report.costs}</p>{report.totals.net && <p className="mb-4 font-semibold">Ventas: {sol(report.totals.total)} · Devoluciones: {sol(report.totals.refunded)} · Neto: {sol(report.totals.net)}</p>}<div className="max-h-[520px] overflow-auto"><table className="pos-table"><thead><tr>{Object.keys(report.rows[0] || { resultado: '' }).map(key => <th key={key}>{reportLabels[key] || key}</th>)}</tr></thead><tbody>{report.rows.map((row, index) => <tr key={index}>{Object.entries(row).map(([key, value]) => <td key={key}>{value === null ? 'No disponible' : key === 'method' ? methodLabel[value] || value : key === 'status' ? statusLabel[value] || value : key === 'userId' || key === 'approvedById' ? operators.find(operator => operator.id === value)?.nombre || value : monetaryColumns.has(key) ? sol(value) : String(value)}</td>)}</tr>)}</tbody></table>{!report.rows.length && <p className="p-4 text-sm text-slate-500">Sin registros para este periodo.</p>}</div></Panel>}
-          <Panel title="Comprobantes electrónicos" subtitle="El ticket interno no es boleta ni factura electrónica SUNAT."><p className="mb-3 text-sm">Estado: <strong>{fiscal?.enabled ? 'Adaptador configurado' : 'Sin proveedor configurado'}</strong>. No se envían ni aceptan documentos fiscales desde esta entrega.</p><ul className="list-disc space-y-1 pl-5 text-sm text-slate-500 dark:text-slate-400">{fiscal?.missing?.map(item => <li key={item}>{item}</li>)}</ul>{isAdmin && <label className="mt-5 flex items-center gap-2 text-sm"><input type="checkbox" checked={config.allowMixed} onChange={e => api.pos.setConfig({ allowMixed: e.target.checked }, token).then(() => refresh()).catch(error => notify(error.message, 'error'))} />Permitir pagos combinados (métodos activos en Admin → Métodos de pago).</label>}</Panel>
         </>}
       </main>
       {section === 'venta' && (cart.length > 0 || webOrder) && <div className="pos-mobile-checkout"><span><small>Total a cobrar</small><strong>{sol(amount(total))}</strong></span><a href="#pos-checkout" className="pos-primary">Ir al cobro</a></div>}

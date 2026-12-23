@@ -46,7 +46,7 @@ export default function AdminDashboard() {
           <div className="mb-5 flex flex-wrap gap-3" aria-label="Pendientes de atención"><Link to="/pedidos?estado=PENDING" className="btn-secondary">Atender {data.orders.pending} pedidos pendientes</Link><Link to="/envios" className="btn-secondary">Ver envíos</Link><Link to="/productos" className="btn-secondary">Ver productos</Link></div>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat icon={ClipboardList} label="Pedidos pendientes" value={data.orders.pending} to="/pedidos?estado=PENDING" tone={data.orders.pending > 0 ? 'warn' : 'default'} hint={`${data.orders.last7Days} en los últimos 7 días`} />
-            <Stat icon={Wallet} label="Pedidos web cobrados (30 días)" value={formatCurrency(data.revenue30Days)} hint="Pedidos pagados, enviados y entregados. Consulta ventas POS en Reportes." />
+            <Stat icon={Wallet} label="Pedidos web cobrados (30 días)" value={formatCurrency(data.revenue30Days)} hint="Pedidos pagados, enviados y entregados. Consulta ventas POS en Ventas y devoluciones." />
             <Stat icon={Package} label="Stock bajo / agotado" value={`${data.stock.low} / ${data.stock.out}`} to="/productos" tone={data.stock.low + data.stock.out > 0 ? 'warn' : 'default'} hint={`Bajo = ${data.stock.threshold} o menos · ver en Productos`} />
             <Stat icon={Users} label="Clientes" value={data.customers} to="/clientes" />
           </div>
