@@ -55,7 +55,9 @@ test('migración actual: alias nullable, tablas originales y set completo con in
   const tables = await db.$queryRaw`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`
   assert.equal(tables.some(x => /inventory_movements|pos_sales|cash_sessions/.test(x.table_name)), true)
   const migrations = await db.$queryRaw`SELECT migration_name FROM _prisma_migrations ORDER BY migration_name`
-  assert.equal(migrations.at(-1).migration_name, '20261021010000_store_search')
+  assert.equal(migrations.some(x => x.migration_name === '20261021010000_store_search'), true)
+  assert.equal(migrations.some(x => x.migration_name === '20261223000000_customer_location'), true)
+  assert.ok(migrations.at(-1).migration_name >= '20261223000000_customer_location')
   assert.equal(migrations.some(x => /inventory|pos_part/.test(x.migration_name)), true)
 })
 test('alias assignment is explicit, normalized and available only to verified ADMIN', async () => {

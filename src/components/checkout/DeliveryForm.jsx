@@ -2,7 +2,7 @@ import React from 'react'
 import { Link } from 'react-router-dom'
 import { Truck, Store } from 'lucide-react'
 import UbigeoSelector from './UbigeoSelector.jsx'
-import { isValidPhone, PERSON_NAME_HELP, PHONE_ERROR, PHONE_HELP, sanitizePersonName, sanitizePhoneInput } from '../../utils/fieldValidation.js'
+import { isValidPersonName, isValidPhone, PERSON_NAME_ERROR, PERSON_NAME_HELP, PHONE_ERROR, PHONE_HELP, sanitizePersonName, sanitizePhoneInput } from '../../utils/fieldValidation.js'
 
 export default function DeliveryForm({ data, onChange }) {
   const set = (field) => (e) => {
@@ -12,6 +12,7 @@ export default function DeliveryForm({ data, onChange }) {
     onChange({ ...data, [field]: value })
   }
   const setTipoEntrega = (tipo) => onChange({ ...data, tipoEntrega: tipo })
+  const personaNameInvalid = Boolean(data.personaNombre && !isValidPersonName(data.personaNombre))
   const personaPhoneInvalid = Boolean(data.personaCelular && !isValidPhone(data.personaCelular))
 
   return (
@@ -114,18 +115,22 @@ export default function DeliveryForm({ data, onChange }) {
         </label>
         {data.otraPersona && (
           <div className="ml-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-ink-soft dark:text-paper/60">Nombre de quien recibe</span>
-              <input
-                type="text"
-                value={data.personaNombre}
-                onChange={set('personaNombre')}
-                placeholder="Nombre de quien recibe"
-                title={PERSON_NAME_HELP}
-                maxLength={120}
-                className="input-tr"
-              />
-            </label>
+            <div className="flex flex-col gap-1 text-sm">
+              <label className="flex flex-col gap-1">
+                <span className="text-ink-soft dark:text-paper/60">Nombre de quien recibe</span>
+                <input
+                  type="text"
+                  value={data.personaNombre}
+                  onChange={set('personaNombre')}
+                  placeholder="Nombre de quien recibe"
+                  title={PERSON_NAME_HELP}
+                  maxLength={120}
+                  aria-invalid={personaNameInvalid}
+                  className={`input-tr ${personaNameInvalid ? 'border-signal-red focus:border-signal-red' : ''}`}
+                />
+              </label>
+              {personaNameInvalid && <span className="text-xs text-signal-red">{PERSON_NAME_ERROR}</span>}
+            </div>
             <div className="flex flex-col gap-1 text-sm">
               <label className="flex flex-col gap-1">
                 <span className="text-ink-soft dark:text-paper/60">Celular de quien recibe</span>

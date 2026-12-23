@@ -1,7 +1,7 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth.js'
-import { isValidPhone, PERSON_NAME_HELP, PHONE_ERROR, PHONE_HELP, sanitizePersonName, sanitizePhoneInput } from '../../utils/fieldValidation.js'
+import { isValidPersonName, isValidPhone, PERSON_NAME_ERROR, PERSON_NAME_HELP, PHONE_ERROR, PHONE_HELP, sanitizePersonName, sanitizePhoneInput } from '../../utils/fieldValidation.js'
 
 export default function CustomerForm({ data, onChange }) {
   const { isAuthenticated, user } = useAuth()
@@ -11,6 +11,8 @@ export default function CustomerForm({ data, onChange }) {
     onChange({ ...data, [field]: value })
   }
   const phoneInvalid = Boolean(data.celular && !isValidPhone(data.celular))
+  const nameInvalid = Boolean(data.nombre && !isValidPersonName(data.nombre))
+  const lastNameInvalid = Boolean(data.apellido && !isValidPersonName(data.apellido))
 
   return (
     <div className="flex flex-col gap-3">
@@ -32,11 +34,13 @@ export default function CustomerForm({ data, onChange }) {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-ink-soft dark:text-paper/60">Nombre *</span>
-          <input type="text" value={data.nombre} onChange={set('nombre')} placeholder="Tu nombre" title={PERSON_NAME_HELP} autoComplete="given-name" maxLength={120} className="input-tr" required />
+          <input type="text" value={data.nombre} onChange={set('nombre')} placeholder="Tu nombre" title={PERSON_NAME_HELP} autoComplete="given-name" maxLength={120} aria-invalid={nameInvalid} className={`input-tr ${nameInvalid ? 'border-signal-red focus:border-signal-red' : ''}`} required />
+          {nameInvalid && <span className="text-xs text-signal-red">{PERSON_NAME_ERROR}</span>}
         </label>
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-ink-soft dark:text-paper/60">Apellido *</span>
-          <input type="text" value={data.apellido} onChange={set('apellido')} placeholder="Tu apellido" title={PERSON_NAME_HELP} autoComplete="family-name" maxLength={120} className="input-tr" required />
+          <input type="text" value={data.apellido} onChange={set('apellido')} placeholder="Tu apellido" title={PERSON_NAME_HELP} autoComplete="family-name" maxLength={120} aria-invalid={lastNameInvalid} className={`input-tr ${lastNameInvalid ? 'border-signal-red focus:border-signal-red' : ''}`} required />
+          {lastNameInvalid && <span className="text-xs text-signal-red">{PERSON_NAME_ERROR}</span>}
         </label>
       </div>
 

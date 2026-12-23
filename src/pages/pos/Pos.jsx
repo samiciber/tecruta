@@ -844,7 +844,7 @@ function PosWorkspace({ user, token }) {
               <label className="pos-label flex-1">Buscar en ventas<input type="search" className="pos-input" value={salesQuery} onChange={e => setSalesQuery(e.target.value)} placeholder="Referencia, cliente o pedido" /></label>
               <label className="pos-label">Estado de venta<select className="pos-input" value={salesStatus} onChange={e => setSalesStatus(e.target.value)}><option value="">Todos</option>{['PENDING','CONFIRMED','CANCELLED','RETURNED','VOIDED'].map(status => <option key={status} value={status}>{statusLabel[status]}</option>)}</select></label>
             </div>
-            <div className="mt-4 overflow-x-auto">
+            <div className="mt-4 max-h-[620px] overflow-auto">
               <table className="pos-table">
                 <thead><tr><th>Fecha / venta</th><th>Cliente / origen</th><th>Estado</th><th>Total</th><th>Devuelto</th><th>Neto</th><th>Envío agencia</th><th /></tr></thead>
                 <tbody>

@@ -28,7 +28,10 @@ export default function AdminFooter() {
   const groupPatch = (index, value) => patch({ groups: footer.groups.map((g, i) => i === index ? { ...g, ...value } : g) })
   const save = async () => {
     setBusy(true); setError(''); setMessage('')
-    try { const result = await api.admin.saveFooter(data, token); setData(result); setSaved(result); setMessage('Contenido guardado. Se conservará al recargar.') } catch (err) { setError(err.message) }
+    try {
+      const payload = { ...data, footer: { ...data.footer, whatsapp: sanitizePhoneDigits(data.footer.whatsapp) } }
+      const result = await api.admin.saveFooter(payload, token); setData(result); setSaved(result); setMessage('Contenido guardado. Se conservará al recargar.')
+    } catch (err) { setError(err.message) }
     finally { setBusy(false) }
   }
   return <section aria-labelledby="footer-editor-title">
