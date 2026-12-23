@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { shipmentSchema } from './shipmentValidation.js'
+import { isValidPersonName, isValidPhone, PERSON_NAME_ERROR, PHONE_ERROR } from '../../../src/utils/fieldValidation.js'
 const id = z.string().trim().min(1).max(60)
 const money = z.string().regex(/^(0|[1-9]\d{0,9})(\.\d{1,2})?$/)
 const text = z.string().trim().min(1).max(240)
@@ -28,6 +29,7 @@ const customerDocument = z.string({ error: 'El DNI o documento debe ser texto.' 
 const customerName = z.string({ error: 'El nombre debe ser texto.' }).trim()
   .min(1, 'Ingresa el nombre del cliente.').max(120, 'El nombre es demasiado largo.')
 const customerPhone = z.string({ error: 'El teléfono debe ser texto.' }).trim().max(40, 'El teléfono es demasiado largo.')
+  .refine((value) => !value || isValidPhone(value), PHONE_ERROR)
   .transform(value => value || null).nullable().optional()
 const customerEmail = z.string({ error: 'El correo debe ser texto.' }).trim().max(120, 'El correo es demasiado largo.')
   .transform(value => value || null).nullable().optional()
@@ -35,6 +37,11 @@ const customerAddress = z.string({ error: 'La dirección debe ser texto.' }).tri
   .transform(value => value || null).nullable().optional()
 export const customerLookupSchema = z.strictObject({ document: customerDocument, external: z.enum(['0', '1']).optional() })
 export const customerCreateSchema = z.strictObject({ document: customerDocument, name: customerName, phone: customerPhone, email: customerEmail, address: customerAddress })
+  .superRefine((value, ctx) => {
+    if (/^\d{8}$/.test(value.document) && !isValidPersonName(value.name)) {
+      ctx.addIssue({ code: 'custom', path: ['name'], message: PERSON_NAME_ERROR })
+    }
+  })
 export const refundSchema = z.strictObject({
   ...key, sessionId: id.optional(), kind: z.enum(['RETURN', 'VOID']), reason: text,
   expectedAmount: money,

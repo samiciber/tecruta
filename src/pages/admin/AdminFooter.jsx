@@ -3,6 +3,7 @@ import { api } from '../../services/api.js'
 import { useAuth } from '../../hooks/useAuth.js'
 import { useUnsavedContent } from '../../hooks/useUnsavedContent.js'
 import { Field, Check, SectionHeader } from '../../components/admin/adminUi.jsx'
+import { isValidPhone, PHONE_ERROR, PHONE_HELP, sanitizePhoneDigits } from '../../utils/fieldValidation.js'
 const newId = () => `content-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 function Text({ label, value, onChange, multiline = false, max = 500 }) {
   return <Field label={label}>{multiline ? <textarea maxLength={max} rows={5} className="input-tr py-2" value={value} onChange={e => onChange(e.target.value)} /> : <input maxLength={max} className="input-tr" value={value} onChange={e => onChange(e.target.value)} />}</Field>
@@ -22,6 +23,7 @@ export default function AdminFooter() {
   const load = useCallback(async () => { try { const result = await api.admin.getFooter(token); setData(result); setSaved(result); setError('') } catch (err) { setError(err.message) } }, [token])
   useEffect(() => { load() }, [load])
   const footer = data?.footer
+  const whatsappOk = !footer?.whatsapp || isValidPhone(footer.whatsapp)
   const patch = value => setData(current => ({ ...current, footer: { ...current.footer, ...value } }))
   const groupPatch = (index, value) => patch({ groups: footer.groups.map((g, i) => i === index ? { ...g, ...value } : g) })
   const save = async () => {
@@ -31,7 +33,7 @@ export default function AdminFooter() {
   }
   return <section aria-labelledby="footer-editor-title">
     <SectionHeader id="footer-editor-title" title="Footer y contenido legal" description="Contenido público del sitio. Los enlaces de soporte se editan una sola vez en Ajustes del sitio.">
-      <div className="flex flex-wrap gap-2"><button className="btn-secondary px-4 py-2" disabled={!dirty} onClick={() => { if (window.confirm('¿Descartar los cambios sin guardar?')) { setData(saved); setError('') } }}>Descartar cambios</button><button className="btn-primary px-4 py-2" disabled={!dirty || busy} onClick={save}>{busy ? 'Guardando…' : 'Guardar contenido'}</button></div>
+      <div className="flex flex-wrap gap-2"><button className="btn-secondary px-4 py-2" disabled={!dirty} onClick={() => { if (window.confirm('¿Descartar los cambios sin guardar?')) { setData(saved); setError('') } }}>Descartar cambios</button><button className="btn-primary px-4 py-2" disabled={!dirty || busy || !whatsappOk} onClick={save}>{busy ? 'Guardando…' : 'Guardar contenido'}</button></div>
     </SectionHeader>
     {dirty && <p role="status" className="my-3 text-sm">Hay cambios sin guardar.</p>}
     {message && <p role="status" className="my-3 text-sm">{message}</p>}
@@ -41,7 +43,11 @@ export default function AdminFooter() {
       <details open className={panel}><summary className="cursor-pointer font-semibold">Marca y contacto</summary>
         <div className="grid gap-4 sm:grid-cols-2"><Text label="Nombre del sitio en el footer" max={80} value={footer.brand} onChange={brand => patch({ brand })} /><Text label="Título del contacto" max={80} value={footer.contactTitle} onChange={contactTitle => patch({ contactTitle })} />
           <Text multiline label="Descripción del sitio" value={footer.description} onChange={description => patch({ description })} /><Text multiline label="Ubicación y horarios (una línea por dato, máximo 8)" max={1440} value={footer.contactLines.join('\n')} onChange={value => patch({ contactLines: value.split('\n') })} />
-          <Text label="Correo de contacto" max={254} value={footer.email} onChange={email => patch({ email })} /><Text label="WhatsApp (número internacional, sin signos)" max={16} value={footer.whatsapp} onChange={whatsapp => patch({ whatsapp })} />
+          <Text label="Correo de contacto" max={254} value={footer.email} onChange={email => patch({ email })} />
+          <Field label="WhatsApp (9 dígitos o +51 seguido de 9 dígitos)">
+            <input className={`input-tr ${footer.whatsapp && !isValidPhone(footer.whatsapp) ? 'border-signal-red focus:border-signal-red' : ''}`} inputMode="tel" maxLength={20} value={footer.whatsapp} placeholder="999888777 o 51999888777" onChange={event => patch({ whatsapp: sanitizePhoneDigits(event.target.value) })} />
+            {footer.whatsapp && !isValidPhone(footer.whatsapp) ? <span className="text-xs text-signal-red">{PHONE_ERROR}</span> : <span className="text-xs text-ink-soft dark:text-paper/60">{PHONE_HELP}</span>}
+          </Field>
         </div>
       </details>
       <details className={panel}><summary className="cursor-pointer font-semibold">Grupos y enlaces</summary>

@@ -7,6 +7,7 @@ import { EmptyRow, Field, SectionHeader } from '../../components/admin/adminUi.j
 import { SHALOM_AGENCIES } from '../../data/shalomAgencies.js'
 import UbigeoSelector from '../../components/checkout/UbigeoSelector.jsx'
 import { documentConsultLabel, externalLookupFailureMessage, externalLookupSuccessMessage } from '../../utils/documentLookupFeedback.js'
+import { isValidPersonName, isValidPhone, PERSON_NAME_ERROR, PERSON_NAME_HELP, PHONE_ERROR, PHONE_HELP, sanitizePersonName, sanitizePhoneInput } from '../../utils/fieldValidation.js'
 
 const isShalomCompany = (name) => /shalom/i.test(name || '')
 const emptyCustomer = { id: '', document: '', name: '', phone: '', address: '', email: '' }
@@ -281,6 +282,14 @@ export default function AdminShipments() {
       toast?.showToast(customerDocumentIsRuc ? 'Ingresa la razón social del cliente.' : 'Ingresa el nombre del cliente.', 'error')
       return
     }
+    if (!customerDocumentIsRuc && !isValidPersonName(customer.name)) {
+      toast?.showToast(PERSON_NAME_ERROR, 'error')
+      return
+    }
+    if (customer.phone.trim() && !isValidPhone(customer.phone)) {
+      toast?.showToast(PHONE_ERROR, 'error')
+      return
+    }
     setSavingCustomer(true)
     try {
       const created = await api.pos.createCustomer({
@@ -464,6 +473,15 @@ export default function AdminShipments() {
     if (!editing || !editForm || editBusy) return
     if (!editForm.recipientName.trim()) {
       toast?.showToast('Ingresa el nombre de quien recibe.', 'error')
+      return
+    }
+    const editRecipientIsRuc = /^\d{11}$/.test((editForm.recipientDocument || '').trim())
+    if (!editRecipientIsRuc && !isValidPersonName(editForm.recipientName)) {
+      toast?.showToast(PERSON_NAME_ERROR, 'error')
+      return
+    }
+    if (editForm.recipientPhone.trim() && !isValidPhone(editForm.recipientPhone)) {
+      toast?.showToast(PHONE_ERROR, 'error')
       return
     }
     if (!editForm.destination.trim()) {
@@ -701,19 +719,24 @@ export default function AdminShipments() {
                         className="input-tr"
                         value={customer.name}
                         maxLength={120}
-                        onChange={(event) => setCustomer((current) => ({ ...current, name: event.target.value }))}
+                        title={customerDocumentIsRuc ? undefined : PERSON_NAME_HELP}
+                        onChange={(event) => setCustomer((current) => ({ ...current, name: customerDocumentIsRuc ? event.target.value : sanitizePersonName(event.target.value) }))}
                         placeholder={customerDocumentIsRuc ? 'Razón social' : 'Nombre y apellido'}
                       />
+                      {!customerDocumentIsRuc && <small className="text-[11px] font-normal text-ink-soft dark:text-paper/60">{PERSON_NAME_HELP}</small>}
                     </Field>
-                    <Field label="Teléfono">
+                    <Field label="Teléfono (celular)">
                       <input
                         aria-label="Teléfono del cliente"
                         className="input-tr"
+                        inputMode="tel"
                         value={customer.phone}
-                        maxLength={40}
-                        onChange={(event) => setCustomer((current) => ({ ...current, phone: event.target.value }))}
-                        placeholder="Teléfono"
+                        maxLength={20}
+                        title={PHONE_HELP}
+                        onChange={(event) => setCustomer((current) => ({ ...current, phone: sanitizePhoneInput(event.target.value) }))}
+                        placeholder="999888777 o +51 999888777"
                       />
+                      <small className="text-[11px] font-normal text-ink-soft dark:text-paper/60">{PHONE_HELP}</small>
                     </Field>
                     <Field label="Dirección (opcional)" className="sm:col-span-2">
                       <input
@@ -823,13 +846,13 @@ export default function AdminShipments() {
                 </select>
               </Field>
               <Field label="Nombre de quien recibe">
-                <input aria-label="Nombre de quien recibe el envío" className="input-tr" maxLength={120} value={editForm.recipientName} onChange={(event) => patchEdit('recipientName', event.target.value)} disabled={editBusy} placeholder="Nombre y apellido" />
+                <input aria-label="Nombre de quien recibe el envío" className="input-tr" maxLength={120} title={PERSON_NAME_HELP} value={editForm.recipientName} onChange={(event) => patchEdit('recipientName', /^\d{11}$/.test((editForm.recipientDocument || '').trim()) ? event.target.value : sanitizePersonName(event.target.value))} disabled={editBusy} placeholder="Nombre y apellido" />
               </Field>
               <Field label="DNI / Documento">
                 <input aria-label="DNI o documento del envío" className="input-tr" maxLength={40} value={editForm.recipientDocument} onChange={(event) => patchEdit('recipientDocument', event.target.value)} disabled={editBusy} placeholder="DNI o documento" />
               </Field>
               <Field label="Teléfono">
-                <input aria-label="Teléfono del envío" className="input-tr" maxLength={40} value={editForm.recipientPhone} onChange={(event) => patchEdit('recipientPhone', event.target.value)} disabled={editBusy} placeholder="Teléfono de contacto" />
+                <input aria-label="Teléfono del envío" className="input-tr" inputMode="tel" maxLength={20} title={PHONE_HELP} value={editForm.recipientPhone} onChange={(event) => patchEdit('recipientPhone', sanitizePhoneInput(event.target.value))} disabled={editBusy} placeholder="999888777 o +51 999888777" />
               </Field>
               <Field label="Dirección del cliente (opcional)" className="md:col-span-2">
                 <input aria-label="Dirección del envío" className="input-tr" maxLength={240} value={editForm.recipientAddress} onChange={(event) => patchEdit('recipientAddress', event.target.value)} disabled={editBusy} placeholder="Dirección de entrega o referencia" />

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isValidPersonName, isValidPhone, PERSON_NAME_ERROR, PHONE_ERROR } from '../../../src/utils/fieldValidation.js'
 
 // Los mensajes por defecto (tipo, entero, enum, etc.) también van en español.
 z.config(z.locales.es())
@@ -14,8 +15,8 @@ const sixDigitCode = z.string().trim().regex(/^\d{6}$/, 'El código debe tener 6
 export const registerSchema = z.object({
   email: emailField,
   password: passwordField,
-  nombre: z.string().trim().min(1, 'El nombre es obligatorio.'),
-  apellido: z.string().trim().min(1, 'El apellido es obligatorio.'),
+  nombre: z.string().trim().min(1, 'El nombre es obligatorio.').max(120).refine((value) => isValidPersonName(value), PERSON_NAME_ERROR),
+  apellido: z.string().trim().min(1, 'El apellido es obligatorio.').max(120).refine((value) => isValidPersonName(value), PERSON_NAME_ERROR),
   fechaNacimiento: z.string().trim().optional().nullable(),
 })
 
@@ -50,8 +51,8 @@ export const changePasswordSchema = z.object({
 })
 
 export const updateProfileSchema = z.object({
-  nombre: z.string().trim().min(1, 'El nombre no puede estar vacío.').optional(),
-  apellido: z.string().trim().min(1, 'El apellido no puede estar vacío.').optional(),
+  nombre: z.string().trim().min(1, 'El nombre no puede estar vacío.').max(120).refine((value) => isValidPersonName(value), PERSON_NAME_ERROR).optional(),
+  apellido: z.string().trim().min(1, 'El apellido no puede estar vacío.').max(120).refine((value) => isValidPersonName(value), PERSON_NAME_ERROR).optional(),
   fechaNacimiento: z.string().trim().optional().nullable(),
 })
 
@@ -61,10 +62,10 @@ export const updateProfileSchema = z.object({
 
 export const createOrderSchema = z.object({
   customer: z.object({
-    nombre: z.string().trim().min(1, 'El nombre es obligatorio.'),
-    apellido: z.string().trim().min(1, 'El apellido es obligatorio.'),
+    nombre: z.string().trim().min(1, 'El nombre es obligatorio.').max(120).refine((value) => isValidPersonName(value), PERSON_NAME_ERROR),
+    apellido: z.string().trim().min(1, 'El apellido es obligatorio.').max(120).refine((value) => isValidPersonName(value), PERSON_NAME_ERROR),
     correo: z.string().trim().min(1, 'El correo es obligatorio.').email('Ingresa un correo válido.'),
-    celular: z.string().trim().min(6, 'Ingresa un celular válido.'),
+    celular: z.string().trim().min(1, 'Ingresa un celular válido.').max(40).refine((value) => isValidPhone(value), PHONE_ERROR),
   }),
   delivery: z
     .object({
@@ -79,8 +80,8 @@ export const createOrderSchema = z.object({
       quiereComprobante: z.boolean().optional(),
       documento: z.string().trim().optional().nullable(),
       otraPersona: z.boolean().optional(),
-      personaNombre: z.string().trim().optional().nullable(),
-      personaCelular: z.string().trim().optional().nullable(),
+      personaNombre: z.string().trim().max(120).refine((value) => !value || isValidPersonName(value), PERSON_NAME_ERROR).optional().nullable(),
+      personaCelular: z.string().trim().max(40).refine((value) => !value || isValidPhone(value), PHONE_ERROR).optional().nullable(),
     })
     // .passthrough() porque el frontend puede mandar algún campo de UI
     // extra (ej. aceptaTerminos) que no nos interesa persistir, pero que

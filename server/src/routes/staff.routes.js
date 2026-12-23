@@ -11,6 +11,7 @@ import { AuthError, randomSecret } from '../lib/authSecurity.js'
 import { normalizeAdminUsername } from '../lib/adminUsername.js'
 import { audit, revokeStaff, STAFF_ROLES } from '../lib/staffSecurity.js'
 import { isStrongStaffPassword, STAFF_PASSWORD_HELP } from '../../../src/utils/staffPassword.js'
+import { isValidPersonName, PERSON_NAME_ERROR } from '../../../src/utils/fieldValidation.js'
 
 const profile = z.enum(['ADMIN','CASHIER','WAREHOUSE'])
 const username = z.string().trim().min(4).max(32).refine(value => { try { normalizeAdminUsername(value); return true } catch { return false } }, 'Usuario no válido.')
@@ -19,7 +20,7 @@ const assignedPassword = z.string().refine(isStrongStaffPassword, STAFF_PASSWORD
 // are rejected, so there is exactly one unambiguous credential per request.
 const credentialFields = { password: assignedPassword.optional(), temporaryPassword: assignedPassword.optional() }
 const onePassword = value => (value.password !== undefined) !== (value.temporaryPassword !== undefined)
-const creation = z.object({ username, nombre: z.string().trim().min(1).max(100), apellido: z.string().trim().min(1).max(100), role: profile, ...credentialFields }).strict().refine(onePassword, 'Indica una sola contraseña asignada.').refine(value => (value.password ?? value.temporaryPassword)?.toLowerCase() !== value.username.toLowerCase(), 'La contraseña debe ser diferente del usuario.')
+const creation = z.object({ username, nombre: z.string().trim().min(1).max(100).refine((value) => isValidPersonName(value), PERSON_NAME_ERROR), apellido: z.string().trim().min(1).max(100).refine((value) => isValidPersonName(value), PERSON_NAME_ERROR), role: profile, ...credentialFields }).strict().refine(onePassword, 'Indica una sola contraseña asignada.').refine(value => (value.password ?? value.temporaryPassword)?.toLowerCase() !== value.username.toLowerCase(), 'La contraseña debe ser diferente del usuario.')
 const change = z.object({ username: username.optional(), role: profile.optional(), isSuspended: z.boolean().optional(), reason: z.string().trim().min(5).max(500) }).strict().refine(data => ['username','role','isSuspended'].some(key => data[key] !== undefined),'Indica un cambio.')
 const reset = z.object({ ...credentialFields, reason: z.string().trim().min(5).max(500) }).strict().refine(onePassword, 'Indica una sola contraseña asignada.')
 const publicStaff = user => ({ id:user.id, username:user.adminUsername, nombre:user.nombre, apellido:user.apellido, role:user.role, isSuspended:user.isSuspended, mustChangePassword:user.mustChangePassword, temporaryPasswordExpiresAt:user.temporaryPasswordExpiresAt, ownerRecoveryEnabled:user.ownerRecoveryEnabled, mfaEnabled:user.mfaEnabled })

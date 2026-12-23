@@ -3,6 +3,10 @@ import { api } from '../../services/api.js'
 import { useAuth } from '../../hooks/useAuth.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { SectionHeader } from '../../components/admin/adminUi.jsx'
+import { isValidPersonName, isValidPhone, PERSON_NAME_ERROR, PERSON_NAME_HELP, PHONE_ERROR, PHONE_HELP, sanitizePersonName, sanitizePhoneInput } from '../../utils/fieldValidation.js'
+
+const isPhoneKey = (key) => /phone|telefono|celular|whatsapp/i.test(key)
+const isPersonNameKey = (key) => /holder|titular/i.test(key)
 
 function PaymentMethodCard({ method, token, onSaved }) {
   const toast = useContext(ToastContext)
@@ -21,6 +25,18 @@ function PaymentMethodCard({ method, token, onSaved }) {
     editableKeys.some(([key]) => String(fields[key] ?? '') !== String(method.config[key] ?? ''))
 
   const handleSave = async () => {
+    for (const [key, value] of Object.entries(fields)) {
+      const text = String(value ?? '').trim()
+      if (!text) continue
+      if (isPhoneKey(key) && !isValidPhone(text)) {
+        toast?.showToast(PHONE_ERROR, 'error')
+        return
+      }
+      if (isPersonNameKey(key) && !isValidPersonName(text)) {
+        toast?.showToast(PERSON_NAME_ERROR, 'error')
+        return
+      }
+    }
     setSaving(true)
     try {
       const updated = await api.admin.updatePaymentMethod(
@@ -58,7 +74,9 @@ function PaymentMethodCard({ method, token, onSaved }) {
             <span className="text-ink-soft dark:text-paper/50">{key}</span>
             <input
               value={fields[key] ?? ''}
-              onChange={(e) => setFields((f) => ({ ...f, [key]: e.target.value }))}
+              title={isPhoneKey(key) ? PHONE_HELP : isPersonNameKey(key) ? PERSON_NAME_HELP : undefined}
+              inputMode={isPhoneKey(key) ? 'tel' : undefined}
+              onChange={(e) => setFields((f) => ({ ...f, [key]: isPhoneKey(key) ? sanitizePhoneInput(e.target.value) : isPersonNameKey(key) ? sanitizePersonName(e.target.value) : e.target.value }))}
               className="input-tr h-9 py-0 text-sm"
             />
           </label>

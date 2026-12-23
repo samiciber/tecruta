@@ -14,7 +14,7 @@ const link = z.object({ id, label: text(80), href: contentHref, visible: z.boole
 export const footerSchema = z.object({
   brand: text(80), description: text(500), contactTitle: text(80),
   contactLines: z.array(text(180)).max(8),
-  email: z.union([z.literal(''), z.email()]), whatsapp: z.string().regex(/^\d{7,16}$|^$/),
+  email: z.union([z.literal(''), z.email()]), whatsapp: z.string().regex(/^\d{9}$|^51\d{9}$|^$/),
   groups: z.array(z.object({ id, title: text(80), visible: z.boolean().default(true), source: z.enum(['custom', 'support']).default('custom'), links: z.array(link).max(15) })).max(6),
   socials: z.array(z.object({ id, label: text(60), platform: z.enum(['facebook', 'instagram', 'youtube', 'tiktok', 'linkedin']), href: contentHref, visible: z.boolean().default(true) })).max(8),
   newsletter: z.object({ enabled: z.boolean(), title: text(100), description: text(500), label: text(60), placeholder: text(80), consent: text(300), button: text(40), success: text(300) }),

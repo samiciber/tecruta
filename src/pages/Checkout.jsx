@@ -22,6 +22,7 @@ import { formatCurrency } from '../utils/formatCurrency.js'
 import { CartReviewNotice } from '../components/ui/CatalogAvailability.jsx'
 import { productResource, paymentResource } from '../services/purchaseResources.js'
 import { reviewCart } from '../utils/purchasePolicy.js'
+import { isValidPersonName, isValidPhone } from '../utils/fieldValidation.js'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -295,14 +296,16 @@ export default function Checkout() {
   }
 
   const step1Valid = Boolean(
-    customer.nombre.trim() && customer.apellido.trim() && EMAIL_RE.test(customer.correo.trim()) && customer.celular.trim(),
+    isValidPersonName(customer.nombre) && isValidPersonName(customer.apellido) && EMAIL_RE.test(customer.correo.trim()) && isValidPhone(customer.celular),
   )
+  const deliveryPersonValid = !delivery.otraPersona || (isValidPersonName(delivery.personaNombre) && isValidPhone(delivery.personaCelular))
   const step2Valid = Boolean(
     delivery.departamento &&
       delivery.provincia &&
       delivery.distrito &&
       (delivery.tipoEntrega === 'recojo' || (delivery.direccion.trim() && delivery.numero.trim())) &&
-      delivery.aceptaTerminos,
+      delivery.aceptaTerminos &&
+      deliveryPersonValid,
   )
   const step3Valid = Boolean(paymentsReady && getMethodByKey(paymentMethod))
 

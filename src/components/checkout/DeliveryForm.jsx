@@ -2,13 +2,17 @@ import React from 'react'
 import { Link } from 'react-router-dom'
 import { Truck, Store } from 'lucide-react'
 import UbigeoSelector from './UbigeoSelector.jsx'
+import { isValidPhone, PERSON_NAME_HELP, PHONE_ERROR, PHONE_HELP, sanitizePersonName, sanitizePhoneInput } from '../../utils/fieldValidation.js'
 
 export default function DeliveryForm({ data, onChange }) {
   const set = (field) => (e) => {
-    const value = e.target.type === 'checkbox' ? e.target.checked : e.target.value
+    let value = e.target.type === 'checkbox' ? e.target.checked : e.target.value
+    if (field === 'personaNombre') value = sanitizePersonName(value)
+    if (field === 'personaCelular') value = sanitizePhoneInput(value)
     onChange({ ...data, [field]: value })
   }
   const setTipoEntrega = (tipo) => onChange({ ...data, tipoEntrega: tipo })
+  const personaPhoneInvalid = Boolean(data.personaCelular && !isValidPhone(data.personaCelular))
 
   return (
     <div className="flex flex-col gap-5">
@@ -110,20 +114,34 @@ export default function DeliveryForm({ data, onChange }) {
         </label>
         {data.otraPersona && (
           <div className="ml-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <input
-              type="text"
-              value={data.personaNombre}
-              onChange={set('personaNombre')}
-              placeholder="Nombre de quien recibe"
-              className="input-tr"
-            />
-            <input
-              type="tel"
-              value={data.personaCelular}
-              onChange={set('personaCelular')}
-              placeholder="Celular de quien recibe"
-              className="input-tr"
-            />
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-ink-soft dark:text-paper/60">Nombre de quien recibe</span>
+              <input
+                type="text"
+                value={data.personaNombre}
+                onChange={set('personaNombre')}
+                placeholder="Nombre de quien recibe"
+                title={PERSON_NAME_HELP}
+                maxLength={120}
+                className="input-tr"
+              />
+            </label>
+            <div className="flex flex-col gap-1 text-sm">
+              <label className="flex flex-col gap-1">
+                <span className="text-ink-soft dark:text-paper/60">Celular de quien recibe</span>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  value={data.personaCelular}
+                  onChange={set('personaCelular')}
+                  placeholder="999888777 o +51 999888777"
+                  maxLength={20}
+                  aria-invalid={personaPhoneInvalid}
+                  className={`input-tr ${personaPhoneInvalid ? 'border-signal-red focus:border-signal-red' : ''}`}
+                />
+              </label>
+              {personaPhoneInvalid ? <span className="text-xs text-signal-red">{PHONE_ERROR}</span> : <span className="text-xs text-ink-soft dark:text-paper/50">{PHONE_HELP}</span>}
+            </div>
           </div>
         )}
 

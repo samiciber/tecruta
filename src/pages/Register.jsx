@@ -5,6 +5,7 @@ import PasswordInput from '../components/auth/PasswordInput.jsx'
 import FormBanner from '../components/auth/FormBanner.jsx'
 import { ToastContext } from '../components/ui/ToastProvider.jsx'
 import { useAuth } from '../hooks/useAuth.js'
+import { isValidPersonName, PERSON_NAME_ERROR, sanitizePersonName } from '../utils/fieldValidation.js'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const MESES = [
@@ -35,7 +36,8 @@ export default function Register() {
   const [submitting, setSubmitting] = useState(false)
 
   const set = (field) => (e) => {
-    setForm((f) => ({ ...f, [field]: e.target.value }))
+    const value = field === 'nombre' || field === 'apellido' ? sanitizePersonName(e.target.value) : e.target.value
+    setForm((f) => ({ ...f, [field]: value }))
     if (formError) setFormError('')
   }
   const markTouched = (field) => () => setTouched((t) => ({ ...t, [field]: true }))
@@ -47,8 +49,8 @@ export default function Register() {
     if (touched.email && !EMAIL_RE.test(form.email.trim())) e.email = 'Ingresa un correo válido.'
     if (touched.password && form.password.length < 8) e.password = 'Usa al menos 8 caracteres.'
     if (touched.confirmPassword && form.confirmPassword !== form.password) e.confirmPassword = 'Las contraseñas no coinciden.'
-    if (touched.nombre && !form.nombre.trim()) e.nombre = 'Ingresa tu nombre.'
-    if (touched.apellido && !form.apellido.trim()) e.apellido = 'Ingresa tu apellido.'
+    if (touched.nombre && !isValidPersonName(form.nombre)) e.nombre = form.nombre.trim() ? PERSON_NAME_ERROR : 'Ingresa tu nombre.'
+    if (touched.apellido && !isValidPersonName(form.apellido)) e.apellido = form.apellido.trim() ? PERSON_NAME_ERROR : 'Ingresa tu apellido.'
     if (touched.fecha && (!form.dia || !form.mes || !form.anio)) e.fecha = 'Completa tu fecha de nacimiento.'
     return e
   }, [form, touched])
@@ -57,8 +59,8 @@ export default function Register() {
     EMAIL_RE.test(form.email.trim()) &&
     form.password.length >= 8 &&
     form.confirmPassword === form.password &&
-    form.nombre.trim() &&
-    form.apellido.trim() &&
+    isValidPersonName(form.nombre) &&
+    isValidPersonName(form.apellido) &&
     form.dia &&
     form.mes &&
     form.anio
@@ -160,6 +162,7 @@ export default function Register() {
               onBlur={markTouched('nombre')}
               placeholder="Tu nombre"
               autoComplete="given-name"
+              maxLength={120}
               className={`input-tr ${errors.nombre ? 'border-signal-red focus:border-signal-red' : ''}`}
             />
             {errors.nombre && <span className="text-xs text-signal-red">{errors.nombre}</span>}
@@ -174,6 +177,7 @@ export default function Register() {
               onBlur={markTouched('apellido')}
               placeholder="Tu apellido"
               autoComplete="family-name"
+              maxLength={120}
               className={`input-tr ${errors.apellido ? 'border-signal-red focus:border-signal-red' : ''}`}
             />
             {errors.apellido && <span className="text-xs text-signal-red">{errors.apellido}</span>}

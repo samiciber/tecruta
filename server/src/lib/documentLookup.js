@@ -10,6 +10,7 @@ const CACHE_MAX_ENTRIES = 500
 const clean = (value) => String(value ?? '').trim()
 const upper = (value) => clean(value).toUpperCase()
 const joinName = (...parts) => parts.map(clean).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
+const formattedName = (value) => clean(value).replace(/\s*,\s*/g, ' ').replace(/\s+/g, ' ').trim()
 
 function truncate(value, max) {
   const text = clean(value)
@@ -68,7 +69,7 @@ async function queryApiPeru(document, kind, { fetchImpl, baseUrl, token, timeout
   }
   const info = response.data.data || {}
   if (kind === 'DNI') {
-    const name = clean(info.nombre_completo) || joinName(info.apellido_paterno, info.apellido_materno, info.nombres)
+    const name = formattedName(info.nombre_completo) || joinName(info.apellido_paterno, info.apellido_materno, info.nombres)
     if (!name) return { result: null, outcome: 'error' }
     return { result: { document, name, address: null }, outcome: 'found' }
   }
@@ -85,7 +86,7 @@ async function queryApisNet(document, kind, { fetchImpl, baseUrl, token, timeout
   if (!response.ok || !response.data) return { result: null, outcome: outcomeFor(response) }
   const info = response.data.data || response.data
   if (kind === 'DNI') {
-    const name = clean(info.nombre) || joinName(info.apellidoPaterno, info.apellidoMaterno, info.nombres)
+    const name = formattedName(info.nombre) || joinName(info.apellidoPaterno, info.apellidoMaterno, info.nombres)
     if (!name) return { result: null, outcome: 'error' }
     return { result: { document, name, address: null }, outcome: 'found' }
   }
@@ -101,7 +102,7 @@ async function queryDecolecta(document, kind, { fetchImpl, baseUrl, token, timeo
   }, timeoutMs)
   if (!response.ok || !response.data) return { result: null, outcome: outcomeFor(response) }
   if (kind === 'DNI') {
-    const name = clean(response.data.full_name) || joinName(response.data.first_last_name, response.data.second_last_name, response.data.first_name)
+    const name = formattedName(response.data.full_name) || joinName(response.data.first_last_name, response.data.second_last_name, response.data.first_name)
     if (!name) return { result: null, outcome: 'error' }
     return { result: { document, name, address: null }, outcome: 'found' }
   }

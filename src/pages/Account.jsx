@@ -5,6 +5,7 @@ import EmptyState from '../components/ui/EmptyState.jsx'
 import { useAuth } from '../hooks/useAuth.js'
 import SessionUnavailable from '../components/auth/SessionUnavailable.jsx'
 import { ToastContext } from '../components/ui/ToastProvider.jsx'
+import { isValidPersonName, PERSON_NAME_ERROR, sanitizePersonName } from '../utils/fieldValidation.js'
 
 function ProfileForm() {
   const { user, updateProfile } = useAuth()
@@ -16,6 +17,10 @@ function ProfileForm() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (!isValidPersonName(nombre) || !isValidPersonName(apellido)) {
+      toast?.showToast(PERSON_NAME_ERROR, 'error')
+      return
+    }
     setSaving(true)
     const result = await updateProfile({ nombre, apellido, fechaNacimiento: fechaNacimiento || null })
     setSaving(false)
@@ -39,11 +44,11 @@ function ProfileForm() {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-ink-soft dark:text-paper/60">Nombre</span>
-          <input type="text" value={nombre} onChange={(e) => setNombre(e.target.value)} className="input-tr" required />
+          <input type="text" value={nombre} onChange={(e) => setNombre(sanitizePersonName(e.target.value))} maxLength={120} autoComplete="given-name" className="input-tr" required />
         </label>
         <label className="flex flex-col gap-1 text-sm">
           <span className="text-ink-soft dark:text-paper/60">Apellido</span>
-          <input type="text" value={apellido} onChange={(e) => setApellido(e.target.value)} className="input-tr" required />
+          <input type="text" value={apellido} onChange={(e) => setApellido(sanitizePersonName(e.target.value))} maxLength={120} autoComplete="family-name" className="input-tr" required />
         </label>
       </div>
 

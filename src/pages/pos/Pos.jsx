@@ -4,6 +4,7 @@ import { Barcode, Camera, CheckCircle2, Copy, CreditCard, Download, FlaskConical
 import { useAuth } from '../../hooks/useAuth.js'
 import { api } from '../../services/api.js'
 import { documentConsultLabel, externalLookupFailureMessage, externalLookupSuccessMessage } from '../../utils/documentLookupFeedback.js'
+import { isValidPersonName, isValidPhone, PERSON_NAME_ERROR, PERSON_NAME_HELP, PHONE_ERROR, PHONE_HELP, sanitizePersonName, sanitizePhoneInput } from '../../utils/fieldValidation.js'
 import { cents, amount, returnCents } from '../../utils/posMoney.js'
 import { printPosTicket, methodLabel } from './posTicket.js'
 import SessionUnavailable from '../../components/auth/SessionUnavailable.jsx'
@@ -328,6 +329,8 @@ function PosWorkspace({ user, token }) {
   const saveNewCustomer = async () => {
     if (!customer.document.trim()) return notify('Ingresa el DNI o documento del cliente.', 'error')
     if (!customer.name.trim()) return notify(customerDocumentIsRuc ? 'Ingresa la razón social del cliente.' : 'Ingresa el nombre del cliente.', 'error')
+    if (!customerDocumentIsRuc && !isValidPersonName(customer.name)) return notify(PERSON_NAME_ERROR, 'error')
+    if (customer.phone.trim() && !isValidPhone(customer.phone)) return notify(PHONE_ERROR, 'error')
     setSavingCustomer(true)
     try {
       const created = await api.pos.createCustomer({
@@ -675,10 +678,12 @@ function PosWorkspace({ user, token }) {
                         </div>
                       )}
                       <label className="pos-label">{customerDocumentIsRuc ? 'Razón social' : 'Nombre del cliente'}
-                        <input aria-label={customerDocumentIsRuc ? 'Razón social del cliente' : 'Nombre del cliente'} className="pos-input" value={customer.name} maxLength={120} onChange={e => setCustomer(current => ({ ...current, name: e.target.value }))} placeholder={customerDocumentIsRuc ? 'Razón social' : 'Nombre y apellido'} />
+                        <input aria-label={customerDocumentIsRuc ? 'Razón social del cliente' : 'Nombre del cliente'} className="pos-input" value={customer.name} maxLength={120} title={customerDocumentIsRuc ? undefined : PERSON_NAME_HELP} onChange={e => setCustomer(current => ({ ...current, name: customerDocumentIsRuc ? e.target.value : sanitizePersonName(e.target.value) }))} placeholder={customerDocumentIsRuc ? 'Razón social' : 'Nombre y apellido'} />
+                        {!customerDocumentIsRuc && <small className="mt-1 block text-[11px] font-normal text-slate-500 dark:text-slate-400">{PERSON_NAME_HELP}</small>}
                       </label>
-                      <label className="pos-label">Teléfono
-                        <input aria-label="Teléfono del cliente" className="pos-input" value={customer.phone} maxLength={40} onChange={e => setCustomer(current => ({ ...current, phone: e.target.value }))} placeholder="Teléfono" />
+                      <label className="pos-label">Teléfono (celular)
+                        <input aria-label="Teléfono del cliente" className="pos-input" inputMode="tel" value={customer.phone} maxLength={20} title={PHONE_HELP} onChange={e => setCustomer(current => ({ ...current, phone: sanitizePhoneInput(e.target.value) }))} placeholder="999888777 o +51 999888777" />
+                        <small className="mt-1 block text-[11px] font-normal text-slate-500 dark:text-slate-400">{PHONE_HELP}</small>
                       </label>
                       <label className="pos-label sm:col-span-2">Dirección
                         <input aria-label="Dirección del cliente" className="pos-input" value={customer.address} maxLength={240} onChange={e => setCustomer(current => ({ ...current, address: e.target.value }))} placeholder="Dirección" />
@@ -699,7 +704,7 @@ function PosWorkspace({ user, token }) {
                   )}
                   {!customer.id && !customerCreating && customerLookup.status === 'idle' && (
                     <label className="pos-label sm:col-span-2">Nombre (opcional)
-                      <input className="pos-input" value={customer.name} maxLength={120} disabled={Boolean(webOrder || pendingSale)} onChange={e => setCustomer(current => ({ ...current, name: e.target.value }))} placeholder="Consumidor final" />
+                      <input className="pos-input" value={customer.name} maxLength={120} disabled={Boolean(webOrder || pendingSale)} title={PERSON_NAME_HELP} onChange={e => setCustomer(current => ({ ...current, name: sanitizePersonName(e.target.value) }))} placeholder="Consumidor final" />
                     </label>
                   )}
                 </div>
