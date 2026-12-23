@@ -15,6 +15,7 @@ import { amount } from '../../../src/utils/posMoney.js'
 const serializeCustomer = (customer) => ({
   id: customer.id, document: customer.document, name: customer.name,
   phone: customer.phone, email: customer.email, address: customer.address,
+  department: customer.department, province: customer.province, district: customer.district,
 })
 
 export function createPosRouter({ db = prisma } = {}) {
@@ -53,6 +54,9 @@ export function createPosRouter({ db = prisma } = {}) {
           phone: null,
           email: null,
           address: external.address || null,
+          department: null,
+          province: null,
+          district: null,
         },
       })
     }

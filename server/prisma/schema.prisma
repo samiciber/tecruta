@@ -720,6 +720,9 @@ model Customer {
   phone     String?
   email     String?
   address   String?
+  department String?
+  province   String?
+  district   String?
   posSales  PosSale[]
   shipments Shipment[]
   createdAt DateTime @default(now())

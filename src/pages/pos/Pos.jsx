@@ -86,7 +86,7 @@ function PosWorkspace({ user, token }) {
   const [shipping, setShipping] = useState({ enabled: false, isProvince: true, companyId: '', department: '', province: '', district: '', agencyAddress: '' })
   const [cart, setCart] = useState([]), [query, setQuery] = useState(''), [found, setFound] = useState([]), [code, setCode] = useState('')
   const [payments, setPayments] = useState([newPayment()])
-  const [customer, setCustomer] = useState({ id: '', document: '', name: '', phone: '', address: '', email: '' }), [discount, setDiscount] = useState('0.00'), [discountReason, setDiscountReason] = useState('')
+  const [customer, setCustomer] = useState({ id: '', document: '', name: '', phone: '', address: '', email: '', department: '', province: '', district: '' }), [discount, setDiscount] = useState('0.00'), [discountReason, setDiscountReason] = useState('')
   const [customerLookup, setCustomerLookup] = useState({ status: 'idle', message: '' })
   const [customerCreating, setCustomerCreating] = useState(false)
   const [savingCustomer, setSavingCustomer] = useState(false)
@@ -131,7 +131,7 @@ function PosWorkspace({ user, token }) {
   const frozen = busy || Boolean(attempt) || loadingWeb || recovering || Boolean(recoverable) || Boolean(recoveryProblem)
   const customerDocumentIsRuc = /^\d{11}$/.test(customer.document.trim())
   const consultLabel = documentConsultLabel(customer.document)
-  const shippingReady = !shipping.enabled || Boolean(customer.id && shipping.companyId && shipping.department && shipping.province && shipping.district)
+  const shippingReady = !shipping.enabled || Boolean(customer.id && shipping.companyId && (shipping.department || customer.department) && (shipping.province || customer.province) && (shipping.district || customer.district))
   const subtotal = cart.reduce((sum, line) => sum + safe(line.price) * BigInt(Number.isInteger(line.quantity) ? line.quantity : 0), 0n)
   const total = pendingSale ? safe(pendingSale.total) : webOrder ? safe(webOrder.total) : subtotal >= safe(discount) ? subtotal - safe(discount) : 0n
   const paid = payments.reduce((sum, row) => sum + safe(row.amount), 0n)
@@ -203,6 +203,11 @@ function PosWorkspace({ user, token }) {
     setShipping(current => ({ ...current, companyId: companies[0].id }))
   }, [companies, shipping.enabled, shipping.companyId])
   useEffect(() => {
+    if (!shipping.enabled || !customer.id) return
+    if (!customer.department || !customer.province || !customer.district) return
+    setShipping(current => ({ ...current, department: customer.department, province: customer.province, district: customer.district }))
+  }, [shipping.enabled, customer.id, customer.department, customer.province, customer.district])
+  useEffect(() => {
     let active = true
     Promise.all([api.getFooter(), api.getSiteSettings()])
       .then(([footer, settings]) => {
@@ -271,7 +276,7 @@ function PosWorkspace({ user, token }) {
   const reset = () => {
     try { clearDraft(user.id, draftId.current) } catch { setRecoveryProblem('No se pudo limpiar el carrito local. Revisa su recuperación antes de iniciar otra venta.') }
     draftId.current = crypto.randomUUID(); setRecoverable(null); setReviewRecovery(false)
-    setCart([]); setLastIdentified(null); setCustomerOpen(false); setWebId(''); setWebOrder(null); setPendingSale(null); setDiscount('0.00'); setDiscountReason(''); setCustomer({ id: '', document: '', name: '', phone: '', address: '', email: '' }); setCustomerLookup({ status: 'idle', message: '' }); setCustomerCreating(false); setPayments([newPayment(config.methods.some(method => method.key === 'cashOnDelivery') ? 'cashOnDelivery' : config.methods[0]?.key)]); setLastSale(null)
+    setCart([]); setLastIdentified(null); setCustomerOpen(false); setWebId(''); setWebOrder(null); setPendingSale(null); setDiscount('0.00'); setDiscountReason(''); setCustomer({ id: '', document: '', name: '', phone: '', address: '', email: '', department: '', province: '', district: '' }); setCustomerLookup({ status: 'idle', message: '' }); setCustomerCreating(false); setPayments([newPayment(config.methods.some(method => method.key === 'cashOnDelivery') ? 'cashOnDelivery' : config.methods[0]?.key)]); setLastSale(null)
     setSkipStock(false)
     setShipping(current => ({ enabled: false, isProvince: true, companyId: current.companyId, department: '', province: '', district: '', agencyAddress: '' }))
   }
@@ -281,7 +286,7 @@ function PosWorkspace({ user, token }) {
     companyId: current.companyId || companies[0]?.id || '',
   }))
   const changeCustomerDocument = value => {
-    setCustomer({ id: '', document: value, name: '', phone: '', address: '', email: '' })
+    setCustomer({ id: '', document: value, name: '', phone: '', address: '', email: '', department: '', province: '', district: '' })
     setCustomerLookup({ status: 'idle', message: '' })
     setCustomerCreating(false)
   }
@@ -294,16 +299,16 @@ function PosWorkspace({ user, token }) {
       const result = await api.pos.lookupCustomer(document, token, { external: consultExternal })
       const found = result.customer
       if (result.found && found && found.id) {
-        setCustomer({ id: found.id, document: found.document, name: found.name, phone: found.phone || '', address: found.address || '', email: found.email || '' })
+        setCustomer({ id: found.id, document: found.document, name: found.name, phone: found.phone || '', address: found.address || '', email: found.email || '', department: found.department || '', province: found.province || '', district: found.district || '' })
         setCustomerLookup({ status: 'found', message: 'Cliente encontrado en la base de datos.', configured: true })
         setCustomerCreating(false)
       } else if (consultExternal && result.found && found) {
-        setCustomer({ id: '', document: found.document || document.toUpperCase(), name: found.name || '', phone: '', address: found.address || '', email: '' })
+        setCustomer({ id: '', document: found.document || document.toUpperCase(), name: found.name || '', phone: '', address: found.address || '', email: '', department: '', province: '', district: '' })
         setCustomerLookup({ status: 'provider', message: externalLookupSuccessMessage(found.document || document, result.source), configured: true })
         setCustomerCreating(true)
       } else {
         if (wasCreating) setCustomer(current => ({ ...current, id: '', document: current.document.trim() ? current.document.toUpperCase() : document.toUpperCase() }))
-        else setCustomer({ id: '', document: document.toUpperCase(), name: '', phone: '', address: '', email: '' })
+        else setCustomer({ id: '', document: document.toUpperCase(), name: '', phone: '', address: '', email: '', department: '', province: '', district: '' })
         if (!consultExternal) {
           setCustomerLookup({ status: 'local-missing', message: 'No está registrado en tu base. Puedes agregarlo como nuevo cliente.' })
           setCustomerCreating(false)
@@ -323,7 +328,7 @@ function PosWorkspace({ user, token }) {
   }
   const cancelNewCustomer = () => {
     setCustomerCreating(false)
-    setCustomer(current => ({ id: '', document: current.document, name: '', phone: '', address: '', email: '' }))
+    setCustomer(current => ({ id: '', document: current.document, name: '', phone: '', address: '', email: '', department: '', province: '', district: '' }))
     setCustomerLookup({ status: 'idle', message: '' })
   }
   const saveNewCustomer = async () => {
@@ -338,9 +343,12 @@ function PosWorkspace({ user, token }) {
         name: customer.name.trim(),
         phone: customer.phone.trim() || null,
         address: customer.address.trim() || null,
+        department: customer.department?.trim() || null,
+        province: customer.province?.trim() || null,
+        district: customer.district?.trim() || null,
         email: customer.email.trim() || null,
       }, token)
-      setCustomer({ id: created.id, document: created.document, name: created.name, phone: created.phone || '', address: created.address || '', email: created.email || '' })
+      setCustomer({ id: created.id, document: created.document, name: created.name, phone: created.phone || '', address: created.address || '', email: created.email || '', department: created.department || '', province: created.province || '', district: created.district || '' })
       setCustomerLookup({ status: 'found', message: 'Cliente registrado en la base de datos.' })
       setCustomerCreating(false)
       notify('Cliente registrado.', 'success')
@@ -390,8 +398,8 @@ function PosWorkspace({ user, token }) {
         setPendingSale(sale); setCart(sale.items.map(line => ({ id: line.productId, name: line.name, sku: line.sku, price: String(line.unitPrice), quantity: line.quantity, stock: null })))
         setSkipStock(sale.deductStock === false)
         setCustomer(sale.customer
-          ? { id: sale.customer.id, document: sale.customer.document, name: sale.customer.name, phone: sale.customer.phone || '', address: sale.customer.address || '', email: sale.customer.email || '' }
-          : { id: '', document: sale.customerDocument || '', name: sale.customerName || '', phone: '', address: '', email: '' })
+          ? { id: sale.customer.id, document: sale.customer.document, name: sale.customer.name, phone: sale.customer.phone || '', address: sale.customer.address || '', email: sale.customer.email || '', department: sale.customer.department || '', province: sale.customer.province || '', district: sale.customer.district || '' }
+          : { id: '', document: sale.customerDocument || '', name: sale.customerName || '', phone: '', address: '', email: '', department: '', province: '', district: '' })
         setCustomerLookup(sale.customer ? { status: 'found', message: 'Cliente encontrado en la base de datos.' } : { status: 'idle', message: '' })
       }
       draftId.current = recoverable.id; setRecoverable(null); setPayments([newPayment(config.methods.some(method => method.key === 'cashOnDelivery') ? 'cashOnDelivery' : config.methods[0]?.key)]); setReviewRecovery(true)
@@ -477,6 +485,9 @@ function PosWorkspace({ user, token }) {
       if (mode !== 'CONFIRM') return notify('En modo prueba no se guardan pagos pendientes.', 'info')
       return simulateTestSale(plan)
     }
+    const shipmentDepartment = shipping.department || customer.department || ''
+    const shipmentProvince = shipping.province || customer.province || ''
+    const shipmentDistrict = shipping.district || customer.district || ''
     const shipmentPayload = shipping.enabled ? {
       customerId: customer.id || null,
       isProvince: shipping.isProvince,
@@ -486,10 +497,10 @@ function PosWorkspace({ user, token }) {
       recipientPhone: customer.phone.trim() || null,
       recipientAddress: customer.address.trim() || null,
       recipientEmail: customer.email.trim() || null,
-      destination: [shipping.department, shipping.province, shipping.district].filter(Boolean).join(' / '),
-      department: shipping.department || null,
-      province: shipping.province || null,
-      district: shipping.district || null,
+      destination: [shipmentDepartment, shipmentProvince, shipmentDistrict].filter(Boolean).join(' / '),
+      department: shipmentDepartment || null,
+      province: shipmentProvince || null,
+      district: shipmentDistrict || null,
       agencyAddress: shipping.agencyAddress.trim() || null,
     } : undefined
     if (pendingSale) return run(`/sales/${pendingSale.id}/confirm`, { requestId: crypto.randomUUID(), payments: plan, shipment: shipmentPayload })
@@ -502,8 +513,8 @@ function PosWorkspace({ user, token }) {
     setPayments(sale.payments.map(payment => ({ ...newPayment(payment.method), amount: String(payment.amount), received: String(payment.received), reference: payment.reference || '' })))
     const pendingCustomer = sale.customer
     setCustomer(pendingCustomer
-      ? { id: pendingCustomer.id, document: pendingCustomer.document, name: pendingCustomer.name, phone: pendingCustomer.phone || '', address: pendingCustomer.address || '', email: pendingCustomer.email || '' }
-      : { id: '', document: sale.customerDocument || '', name: sale.customerName || '', phone: '', address: '', email: '' })
+      ? { id: pendingCustomer.id, document: pendingCustomer.document, name: pendingCustomer.name, phone: pendingCustomer.phone || '', address: pendingCustomer.address || '', email: pendingCustomer.email || '', department: pendingCustomer.department || '', province: pendingCustomer.province || '', district: pendingCustomer.district || '' }
+      : { id: '', document: sale.customerDocument || '', name: sale.customerName || '', phone: '', address: '', email: '', department: '', province: '', district: '' })
     setCustomerLookup(pendingCustomer ? { status: 'found', message: 'Cliente encontrado en la base de datos.' } : { status: 'idle', message: '' })
     setCustomerCreating(false)
     setSkipStock(sale.deductStock === false); navigate('/pos')
@@ -528,7 +539,7 @@ function PosWorkspace({ user, token }) {
       if (order.posSale) { const sale = await api.pos.sale(order.posSale.id, token); if (sale.status === 'PENDING') openPending(sale); else { setSelectedSale(sale); navigate('/pos/ventas') }; return }
       if (!['PENDING', 'CONFIRMED'].includes(order.status)) return notify('Este pedido ya no está pendiente de pago.', 'error')
       if (!confirmDiscardDraft(null, order.id)) return
-      reset(); navigate('/pos', { replace: true }); setWebId(order.id); setCustomerOpen(true); setWebOrder(order); setCustomer({ id: '', document: '', name: `${order.customerNombre} ${order.customerApellido}`, phone: '', address: '', email: '' }); setCustomerLookup({ status: 'idle', message: '' }); setPayments([{ ...newPayment(config.methods[0]?.key), amount: String(order.total) }])
+      reset(); navigate('/pos', { replace: true }); setWebId(order.id); setCustomerOpen(true); setWebOrder(order); setCustomer({ id: '', document: '', name: `${order.customerNombre} ${order.customerApellido}`, phone: '', address: '', email: '', department: '', province: '', district: '' }); setCustomerLookup({ status: 'idle', message: '' }); setPayments([{ ...newPayment(config.methods[0]?.key), amount: String(order.total) }])
     } catch (error) { notify(error.message, 'error') }
     finally { loadingWebRef.current = false; setLoadingWeb(false) }
   }
@@ -654,7 +665,7 @@ function PosWorkspace({ user, token }) {
                       {customerLookup.status === 'searching' ? 'Buscando…' : 'Agregar cliente'}
                     </button>
                     {customer.id && (
-                      <button type="button" className="pos-secondary" onClick={() => { setCustomer({ id: '', document: '', name: '', phone: '', address: '', email: '' }); setCustomerLookup({ status: 'idle', message: '' }); setCustomerCreating(false) }}>Buscar otro</button>
+                      <button type="button" className="pos-secondary" onClick={() => { setCustomer({ id: '', document: '', name: '', phone: '', address: '', email: '', department: '', province: '', district: '' }); setCustomerLookup({ status: 'idle', message: '' }); setCustomerCreating(false); setShipping(current => ({ ...current, department: '', province: '', district: '' })) }}>Buscar otro</button>
                     )}
                   </div>
                   {customerLookup.status === 'found' && customer.id && (
@@ -685,9 +696,17 @@ function PosWorkspace({ user, token }) {
                         <input aria-label="Teléfono del cliente" className="pos-input" inputMode="tel" value={customer.phone} maxLength={20} title={PHONE_HELP} onChange={e => setCustomer(current => ({ ...current, phone: sanitizePhoneInput(e.target.value) }))} placeholder="999888777 o +51 999888777" />
                         <small className="mt-1 block text-[11px] font-normal text-slate-500 dark:text-slate-400">{PHONE_HELP}</small>
                       </label>
-                      <label className="pos-label sm:col-span-2">Dirección
-                        <input aria-label="Dirección del cliente" className="pos-input" value={customer.address} maxLength={240} onChange={e => setCustomer(current => ({ ...current, address: e.target.value }))} placeholder="Dirección" />
+                      <label className="pos-label sm:col-span-2">Dirección exacta (opcional)
+                        <input aria-label="Dirección del cliente" className="pos-input" value={customer.address} maxLength={240} onChange={e => setCustomer(current => ({ ...current, address: e.target.value }))} placeholder="Calle, número, referencia" />
                       </label>
+                      <div className="sm:col-span-2">
+                        <p className="pos-label">Departamento, provincia y distrito (opcional)</p>
+                        <UbigeoSelector
+                          value={{ departamento: customer.department || '', provincia: customer.province || '', distrito: customer.district || '' }}
+                          onChange={(ubigeo) => setCustomer(current => ({ ...current, department: ubigeo.departamento || '', province: ubigeo.provincia || '', district: ubigeo.distrito || '' }))}
+                          required={false}
+                        />
+                      </div>
                       <label className="pos-label sm:col-span-2">Correo (opcional)
                         <input aria-label="Correo del cliente" type="email" className="pos-input" value={customer.email} maxLength={120} onChange={e => setCustomer(current => ({ ...current, email: e.target.value }))} placeholder="correo@ejemplo.com" />
                       </label>
@@ -719,7 +738,7 @@ function PosWorkspace({ user, token }) {
                   <input type="checkbox" checked={shipping.enabled} disabled={testMode} onChange={e => toggleShipping(e.target.checked)} className="h-4 w-4" />
                   <Truck size={16} aria-hidden="true" /> Envío agencia
                 </label>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Genera una clave de 4 dígitos al confirmar la venta. Los datos de quien recibe se toman del cliente registrado; solo indica empresa, departamento, provincia y distrito.</p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Genera una clave de 4 dígitos al confirmar la venta. Los datos de quien recibe se toman del cliente registrado; completa la ubicación solo si el cliente aún no la tiene.</p>
                 {testMode && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">No disponible en modo prueba.</p>}
                 {shipping.enabled && (
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -735,7 +754,8 @@ function PosWorkspace({ user, token }) {
                         <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100">
                           <p className="font-semibold">{customer.name}</p>
                           <p className="mt-1 text-xs">DNI {customer.document}{customer.phone ? ` · Tel. ${customer.phone}` : ''}{customer.email ? ` · ${customer.email}` : ''}</p>
-                          {customer.address && <p className="mt-1 text-xs">{customer.address}</p>}
+                          {(customer.department || customer.province || customer.district) && <p className="mt-1 text-xs">{[customer.department, customer.province, customer.district].filter(Boolean).join(' / ')}</p>}
+                          {customer.address && <p className="mt-1 text-xs">Dirección: {customer.address}</p>}
                         </div>
                       ) : (
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
@@ -749,10 +769,18 @@ function PosWorkspace({ user, token }) {
                       Envío a provincia
                     </label>
                     <div className="sm:col-span-2">
-                      <UbigeoSelector
-                        value={{ departamento: shipping.department, provincia: shipping.province, distrito: shipping.district }}
-                        onChange={(ubigeo) => setShipping(current => ({ ...current, department: ubigeo.departamento, province: ubigeo.provincia, district: ubigeo.distrito }))}
-                      />
+                      {customer.id && customer.department && customer.province && customer.district ? (
+                        <div className="rounded-xl border border-slate-200 p-3 text-sm dark:border-slate-700">
+                          <p className="pos-label">Ubicación del cliente registrado</p>
+                          <p className="mt-1 font-semibold">{customer.department} / {customer.province} / {customer.district}</p>
+                          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Se usa la ubicación del cliente. Si este envío va a otro destino, puedes editarlo luego en Envíos por agencia.</p>
+                        </div>
+                      ) : (
+                        <UbigeoSelector
+                          value={{ departamento: shipping.department, provincia: shipping.province, distrito: shipping.district }}
+                          onChange={(ubigeo) => setShipping(current => ({ ...current, department: ubigeo.departamento, province: ubigeo.provincia, district: ubigeo.distrito }))}
+                        />
+                      )}
                     </div>
                     <label className="pos-label sm:col-span-2">Agencia o dirección de recojo (opcional)
                       <input aria-label="Dirección de agencia del envío" className="pos-input" maxLength={240} value={shipping.agencyAddress} onChange={e => setShipping(current => ({ ...current, agencyAddress: e.target.value }))} placeholder="Opcional" />

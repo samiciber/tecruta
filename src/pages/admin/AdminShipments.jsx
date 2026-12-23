@@ -10,7 +10,7 @@ import { documentConsultLabel, externalLookupFailureMessage, externalLookupSucce
 import { isValidPersonName, isValidPhone, PERSON_NAME_ERROR, PERSON_NAME_HELP, PHONE_ERROR, PHONE_HELP, sanitizePersonName, sanitizePhoneInput } from '../../utils/fieldValidation.js'
 
 const isShalomCompany = (name) => /shalom/i.test(name || '')
-const emptyCustomer = { id: '', document: '', name: '', phone: '', address: '', email: '' }
+const emptyCustomer = { id: '', document: '', name: '', phone: '', address: '', email: '', department: '', province: '', district: '' }
 
 const formatLima = (value) => {
   if (!value) return '—'
@@ -238,11 +238,13 @@ export default function AdminShipments() {
       const result = await api.pos.lookupCustomer(document, token, { external: consultExternal })
       const found = result.customer
       if (result.found && found && found.id) {
-        setCustomer({ id: found.id, document: found.document, name: found.name, phone: found.phone || '', address: found.address || '', email: found.email || '' })
+        setCustomer({ id: found.id, document: found.document, name: found.name, phone: found.phone || '', address: found.address || '', email: found.email || '', department: found.department || '', province: found.province || '', district: found.district || '' })
+        const location = [found.department, found.province, found.district].filter(Boolean).join(' / ')
+        if (location) setForm((current) => (current.destination?.trim() ? current : { ...current, destination: location }))
         setCustomerLookup({ status: 'found', message: 'Cliente encontrado en la base de datos.', configured: true })
         setCustomerCreating(false)
       } else if (consultExternal && result.found && found) {
-        setCustomer({ id: '', document: found.document || document.toUpperCase(), name: found.name || '', phone: '', address: found.address || '', email: '' })
+        setCustomer({ id: '', document: found.document || document.toUpperCase(), name: found.name || '', phone: '', address: found.address || '', email: '', department: '', province: '', district: '' })
         setCustomerLookup({ status: 'provider', message: externalLookupSuccessMessage(found.document || document, result.source), configured: true })
         setCustomerCreating(true)
       } else {
@@ -297,9 +299,14 @@ export default function AdminShipments() {
         name: customer.name.trim(),
         phone: customer.phone.trim() || null,
         address: customer.address.trim() || null,
+        department: customer.department?.trim() || null,
+        province: customer.province?.trim() || null,
+        district: customer.district?.trim() || null,
         email: customer.email.trim() || null,
       }, token)
-      setCustomer({ id: created.id, document: created.document, name: created.name, phone: created.phone || '', address: created.address || '', email: created.email || '' })
+      setCustomer({ id: created.id, document: created.document, name: created.name, phone: created.phone || '', address: created.address || '', email: created.email || '', department: created.department || '', province: created.province || '', district: created.district || '' })
+      const location = [created.department, created.province, created.district].filter(Boolean).join(' / ')
+      if (location) setForm((current) => (current.destination?.trim() ? current : { ...current, destination: location }))
       setCustomerLookup({ status: 'found', message: 'Cliente registrado en la base de datos.' })
       setCustomerCreating(false)
       toast?.showToast('Cliente registrado.', 'success')
@@ -695,7 +702,8 @@ export default function AdminShipments() {
                   <div className="mt-3 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100">
                     <p className="font-semibold">Cliente registrado: {customer.name}</p>
                     <p className="mt-1 text-xs">{customerDocumentIsRuc ? 'RUC' : 'DNI'} {customer.document}{customer.phone ? ` · Tel. ${customer.phone}` : ''}{customer.email ? ` · ${customer.email}` : ''}</p>
-                    {customer.address && <p className="mt-1 text-xs">{customer.address}</p>}
+                    {(customer.department || customer.province || customer.district) && <p className="mt-1 text-xs">{[customer.department, customer.province, customer.district].filter(Boolean).join(' / ')}</p>}
+                    {customer.address && <p className="mt-1 text-xs">Dirección: {customer.address}</p>}
                   </div>
                 )}
                 {['missing', 'local-missing'].includes(customerLookup.status) && !customerCreating && (
@@ -738,16 +746,24 @@ export default function AdminShipments() {
                       />
                       <small className="text-[11px] font-normal text-ink-soft dark:text-paper/60">{PHONE_HELP}</small>
                     </Field>
-                    <Field label="Dirección (opcional)" className="sm:col-span-2">
+                    <Field label="Dirección exacta (opcional)" className="sm:col-span-2">
                       <input
                         aria-label="Dirección del cliente"
                         className="input-tr"
                         value={customer.address}
                         maxLength={240}
                         onChange={(event) => setCustomer((current) => ({ ...current, address: event.target.value }))}
-                        placeholder="Dirección"
+                        placeholder="Calle, número, referencia"
                       />
                     </Field>
+                    <div className="sm:col-span-2">
+                      <p className="mb-1 text-xs font-medium text-ink-soft dark:text-paper/60">Departamento, provincia y distrito (opcional)</p>
+                      <UbigeoSelector
+                        value={{ departamento: customer.department || '', provincia: customer.province || '', distrito: customer.district || '' }}
+                        onChange={(ubigeo) => setCustomer((current) => ({ ...current, department: ubigeo.departamento || '', province: ubigeo.provincia || '', district: ubigeo.distrito || '' }))}
+                        required={false}
+                      />
+                    </div>
                     <Field label="Correo (opcional)" className="sm:col-span-2">
                       <input
                         aria-label="Correo del cliente"

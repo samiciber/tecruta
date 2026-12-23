@@ -73,6 +73,7 @@ test('los esquemas del servidor aplican las mismas reglas de nombre y celular', 
 
   assert.equal(customerCreateSchema.safeParse({ document: '45678912', name: 'Cliente 2' }).success, false)
   assert.equal(customerCreateSchema.safeParse({ document: '45678912', name: 'Cliente Dos', phone: '+51999888777' }).success, true)
+  assert.equal(customerCreateSchema.safeParse({ document: '45678912', name: 'Cliente Dos', department: 'Lima', province: 'Lima', district: 'Miraflores' }).success, true)
   assert.equal(customerCreateSchema.safeParse({ document: '20123456789', name: 'Empresa 2026 S.A.C.' }).success, true)
   assert.equal(customerCreateSchema.safeParse({ document: '45678912', name: 'Cliente Dos', phone: '123' }).success, false)
 })

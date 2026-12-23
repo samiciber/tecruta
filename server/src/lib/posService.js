@@ -9,7 +9,7 @@ export const saleInclude = {
   payments: true, refunds: { include: { items: true }, orderBy: { createdAt: 'asc' } },
   user: { select: { id: true, nombre: true, apellido: true } },
   approvedBy: { select: { id: true, nombre: true, apellido: true } },
-  customer: { select: { id: true, document: true, name: true, phone: true, email: true, address: true } },
+  customer: { select: { id: true, document: true, name: true, phone: true, email: true, address: true, department: true, province: true, district: true } },
 }
 const fail = (status, message) => { throw new InventoryError(status, message) }
 const json = value => JSON.parse(JSON.stringify(value))

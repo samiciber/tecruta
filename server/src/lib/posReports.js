@@ -3,7 +3,7 @@ import { InventoryError } from './inventoryService.js'
 import { buildXlsx } from './xlsx.js'
 
 const REPORT_LABELS = {
-  id: 'Referencia', saleId: 'Venta', userId: 'Responsable', orderId: 'Pedido web', fecha: 'Fecha (Lima)',
+  id: 'Referencia', saleId: 'Venta', userId: 'Responsable', responsable: 'Responsable', orderId: 'Pedido web', fecha: 'Fecha (Lima)',
   status: 'Estado', customer: 'Cliente', subtotal: 'Subtotal', discount: 'Descuento', total: 'Total',
   refunded: 'Devuelto', net: 'Neto', approvedById: 'Aprobó descuento', historicalCost: 'Costo histórico',
   profit: 'Utilidad', method: 'Método', amount: 'Importe', received: 'Recibido', change: 'Vuelto',
@@ -13,10 +13,19 @@ const REPORT_LABELS = {
   counted: 'Contado', difference: 'Diferencia', note: 'Observación',
   envioAgencia: 'Envío agencia', departamento: 'Departamento', provincia: 'Provincia', distrito: 'Distrito',
   descuentaStock: 'Descuenta stock',
-  paraProvincia: 'Para provincia', dni: 'DNI / Documento', telefono: 'Teléfono', direccion: 'Dirección', correo: 'Correo',
+  paraProvincia: 'Para provincia', dni: 'DNI / Documento', telefono: 'Teléfono', ubicacion: 'Departamento / Provincia / Distrito',
+  direccion: 'Dirección exacta (opcional)', correo: 'Correo',
 }
 const REPORT_SHEETS = { sales: 'Ventas', payments: 'Pagos', products: 'Productos', refunds: 'Devoluciones', cash: 'Cajas', 'low-stock': 'Stock bajo' }
 const NUMERIC_COLUMNS = new Set(['subtotal', 'discount', 'total', 'refunded', 'net', 'amount', 'received', 'change', 'gross', 'opening', 'expected', 'counted', 'difference', 'quantity', 'returned', 'stock', 'historicalCost', 'profit'])
+const SALES_COLUMNS = [
+  ['id', 'Referencia'], ['responsable', 'Responsable'], ['orderId', 'Pedido web'], ['fecha', 'Fecha (Lima)'],
+  ['status', 'Estado'], ['customer', 'Cliente'], ['dni', 'DNI / Documento'], ['telefono', 'Teléfono'],
+  ['ubicacion', 'Departamento / Provincia / Distrito'], ['direccion', 'Dirección exacta (opcional)'], ['correo', 'Correo'],
+  ['envioAgencia', 'Envío agencia'], ['paraProvincia', 'Para provincia'], ['descuentaStock', 'Descuenta stock'],
+  ['subtotal', 'Subtotal'], ['discount', 'Descuento'], ['total', 'Total'], ['refunded', 'Devuelto'], ['net', 'Neto'],
+  ['approvedById', 'Aprobó descuento'], ['historicalCost', 'Costo histórico'], ['profit', 'Utilidad'],
+]
 
 export function limaDay(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
@@ -73,16 +82,18 @@ export async function posReport(db, user, filters) {
       rows = (await db.product.findMany({ where: { stock: { lte: 5 }, ...(filters.productId ? { id: filters.productId } : {}) }, select: { id: true, sku: true, name: true, stock: true }, orderBy: { stock: 'asc' }, take: 10001 }))
       break
     default:
-      rows = (await db.posSale.findMany({ where: saleWhere, orderBy: { confirmedAt: 'desc' }, include: { refunds: true, customer: { select: { id: true, document: true, name: true, phone: true, email: true, address: true } }, shipment: { select: { companyName: true, department: true, province: true, district: true, destination: true, isProvince: true, recipientDocument: true, recipientPhone: true, recipientAddress: true, recipientEmail: true } } }, take: 10001 }))
+      rows = (await db.posSale.findMany({ where: saleWhere, orderBy: { confirmedAt: 'desc' }, include: { refunds: true, user: { select: { nombre: true, apellido: true } }, customer: { select: { id: true, document: true, name: true, phone: true, email: true, address: true, department: true, province: true, district: true } }, shipment: { select: { companyName: true, department: true, province: true, district: true, destination: true, isProvince: true, recipientDocument: true, recipientPhone: true, recipientAddress: true, recipientEmail: true } } }, take: 10001 }))
         .map(row => {
           const refunded = row.refunds.reduce((sum, refund) => sum + value(refund.amount), 0n)
           const destination = row.shipment?.destination?.split(' — ')[0]?.split(' / ') || []
-          const department = row.shipment?.department || (destination.length >= 3 ? destination[0] : null)
-          const province = row.shipment?.province || (destination.length >= 3 ? destination[1] : null)
-          const district = row.shipment?.district || (destination.length >= 3 ? destination[2] : null)
+          const department = row.shipment?.department || row.customer?.department || (destination.length >= 3 ? destination[0] : null)
+          const province = row.shipment?.province || row.customer?.province || (destination.length >= 3 ? destination[1] : null)
+          const district = row.shipment?.district || row.customer?.district || (destination.length >= 3 ? destination[2] : null)
+          const ubicacion = [department, province, district].filter(Boolean).join(' / ') || null
+          const responsable = row.user ? `${row.user.nombre} ${row.user.apellido}`.trim() : row.userId
           const normalizedDepartment = String(department || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
           const isProvince = row.shipment?.isProvince === true || (row.shipment?.isProvince == null && Boolean(department) && !['LIMA', 'CALLAO'].includes(normalizedDepartment))
-          return { id: row.id, userId: row.userId, orderId: row.orderId, fecha: row.confirmedAt, status: row.status, customer: row.customer?.name || row.customerName || 'Consumidor final', subtotal: String(row.subtotal), discount: String(row.discount), total: String(row.total), refunded: amount(refunded), net: amount(value(row.total) - refunded), approvedById: row.approvedById, historicalCost: null, profit: null, envioAgencia: row.shipment?.companyName || null, departamento: department, provincia: province, distrito: district, descuentaStock: row.deductStock === false ? 'No' : 'Sí', paraProvincia: isProvince ? 'Sí' : 'No', dni: row.customer?.document || row.customerDocument || row.shipment?.recipientDocument || null, telefono: row.shipment?.recipientPhone || row.customer?.phone || null, direccion: row.shipment?.recipientAddress || row.customer?.address || null, correo: row.shipment?.recipientEmail || row.customer?.email || null }
+          return { id: row.id, userId: row.userId, responsable, orderId: row.orderId, fecha: row.confirmedAt, status: row.status, customer: row.customer?.name || row.customerName || 'Consumidor final', subtotal: String(row.subtotal), discount: String(row.discount), total: String(row.total), refunded: amount(refunded), net: amount(value(row.total) - refunded), approvedById: row.approvedById, historicalCost: null, profit: null, envioAgencia: row.shipment?.companyName || null, departamento: department, provincia: province, distrito: district, ubicacion, descuentaStock: row.deductStock === false ? 'No' : 'Sí', paraProvincia: isProvince ? 'Sí' : 'No', dni: row.customer?.document || row.customerDocument || row.shipment?.recipientDocument || null, telefono: row.shipment?.recipientPhone || row.customer?.phone || null, direccion: row.shipment?.recipientAddress || row.customer?.address || null, correo: row.shipment?.recipientEmail || row.customer?.email || null }
         })
   }
   if (rows.length > 10000) throw new InventoryError(422, 'Reduce los filtros: el reporte supera 10 000 registros.')
@@ -92,18 +103,23 @@ export async function posReport(db, user, filters) {
     totals: filters.type === 'sales' ? { total: sum(rows, 'total'), refunded: sum(rows, 'refunded'), net: sum(rows, 'net') } : {},
     costs: 'Costos históricos no consolidados: no se calcula utilidad. Devoluciones por fecha de venta en ventas/productos; por fecha del reembolso en devoluciones.' }
 }
+function reportColumns(report) {
+  if (report.type === 'sales') return SALES_COLUMNS.map(([key, label]) => ({ key, label }))
+  const keys = report.rows.length ? Object.keys(report.rows[0]) : ['sin_resultados']
+  return keys.map(key => ({ key, label: key === 'sin_resultados' ? 'Sin resultados' : REPORT_LABELS[key] || key }))
+}
+
 export function reportCsv(report) {
-  const headers = report.rows.length ? Object.keys(report.rows[0]) : ['sin_resultados']
+  const columns = reportColumns(report)
   const quote = input => {
     const text = input instanceof Date ? input.toISOString() : String(input ?? '')
     return `"${(/^[=+\-@\t\r\n]/.test(text) ? "'" + text : text).replaceAll('"', '""')}"`
   }
-  return '\uFEFF' + [headers.map(quote).join(','), ...report.rows.map(row => headers.map(key => quote(row[key])).join(','))].join('\r\n')
+  return '\uFEFF' + [columns.map(column => quote(column.label)).join(','), ...report.rows.map(row => columns.map(column => quote(row[column.key])).join(','))].join('\r\n')
 }
 
 export function reportXlsx(report) {
-  const keys = report.rows.length ? Object.keys(report.rows[0]) : ['sin_resultados']
-  const columns = keys.map(key => ({ key, label: key === 'sin_resultados' ? 'Sin resultados' : REPORT_LABELS[key] || key }))
+  const columns = reportColumns(report)
   return buildXlsx({
     sheetName: REPORT_SHEETS[report.type] || 'Reporte',
     columns,

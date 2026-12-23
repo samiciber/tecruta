@@ -148,10 +148,14 @@ test('envío por agencia jala los datos del cliente registrado por DNI', async (
   const created = await request('/api/pos/customers', { method: 'POST', body: {
     document: ' 45678912 ', name: ' Juan Cliente QA ', phone: ' 955444333 ',
     address: ' Calle Cliente 789 ', email: ' juan@example.test ',
+    department: ' La Libertad ', province: ' Trujillo ', district: ' Trujillo ',
   } })
   assert.equal(created.status, 201)
   assert.equal(created.data.document, '45678912')
   assert.equal(created.data.name, 'Juan Cliente QA')
+  assert.equal(created.data.department, 'La Libertad')
+  assert.equal(created.data.province, 'Trujillo')
+  assert.equal(created.data.district, 'Trujillo')
   assert.equal((await request('/api/pos/customers', { method: 'POST', body: { document: '45678912', name: 'Duplicado QA' } })).status, 409)
 
   const found = await request('/api/pos/customers/lookup?document=45678912')
@@ -168,7 +172,6 @@ test('envío por agencia jala los datos del cliente registrado por DNI', async (
     customerId: created.data.id,
     isProvince: true,
     destination: 'La Libertad / Trujillo / Trujillo',
-    department: 'La Libertad', province: 'Trujillo', district: 'Trujillo',
   } })
   assert.equal(shipment.status, 201)
   assert.match(shipment.data.code, /^\d{4}$/)
@@ -178,6 +181,9 @@ test('envío por agencia jala los datos del cliente registrado por DNI', async (
   assert.equal(shipment.data.recipientPhone, '955444333')
   assert.equal(shipment.data.recipientAddress, 'Calle Cliente 789')
   assert.equal(shipment.data.recipientEmail, 'juan@example.test')
+  assert.equal(shipment.data.department, 'La Libertad')
+  assert.equal(shipment.data.province, 'Trujillo')
+  assert.equal(shipment.data.district, 'Trujillo')
 
   assert.equal((await request('/api/admin/shipments', { method: 'POST', body: {
     companyId: company.data.id, customerId: 'no-existe', destination: 'Lima / Lima / Miraflores',

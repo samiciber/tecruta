@@ -199,7 +199,15 @@ test('Reportes, CSV, historiales y adaptador fiscal desactivado sin emision simu
   assert.equal(reports.status, 200); assert.equal(reports.data.timeZone, 'America/Lima'); assert.ok(reports.data.rows.length > 0)
   assert.equal(reports.data.rows[0].profit, null)
   for (const type of ['payments','products','refunds','cash','low-stock']) assert.equal((await call('/reports?type=' + type, { user: rt.admin })).status, 200)
-  const csv = await call('/reports/export.csv?type=sales', { user: rt.admin }); assert.equal(csv.status, 200); assert.ok(csv.data.includes('subtotal'))
+  const csv = await call('/reports/export.csv?type=sales', { user: rt.admin }); assert.equal(csv.status, 200)
+  const csvHeader = csv.data.split(/\r?\n/)[0]
+  assert.ok(csvHeader.includes('"Referencia"'))
+  assert.ok(csvHeader.includes('"Responsable"'))
+  assert.ok(csvHeader.includes('"Pedido web"'))
+  assert.ok(csvHeader.includes('"Departamento / Provincia / Distrito"'))
+  assert.ok(csvHeader.includes('"Dirección exacta (opcional)"'))
+  assert.ok(csvHeader.includes('"Subtotal"'))
+  assert.equal((csvHeader.match(/"Dirección/g) || []).length, 1)
   const fiscal = await call('/fiscal', { user: rt.admin }); assert.equal(fiscal.data.enabled, false)
   assert.equal((await call('/sales/qa/fiscal', { user: rt.admin, method: 'POST', body: {} })).status, 503)
   const { createFiscalGateway } = await rt.load('server/src/lib/fiscalGateway.js')
@@ -327,6 +335,7 @@ test('Venta con Envío agencia genera la clave y revierte todo si el envío fall
   assert.equal(reportRow.departamento, 'Lima')
   assert.equal(reportRow.provincia, 'Lima')
   assert.equal(reportRow.distrito, 'Miraflores')
+  assert.equal(reportRow.ubicacion, 'Lima / Lima / Miraflores')
   assert.equal(reportRow.paraProvincia, 'Sí')
   assert.equal(reportRow.dni, '12345678')
   assert.equal(reportRow.telefono, '999999999')
@@ -338,6 +347,7 @@ test('Venta con Envío agencia genera la clave y revierte todo si el envío fall
   assert.ok(xlsx.data.includes('Departamento'))
   assert.ok(xlsx.data.includes('Provincia'))
   assert.ok(xlsx.data.includes('Distrito'))
+  assert.ok(xlsx.data.includes('Dirección exacta (opcional)'))
 
   const pending = await svc.createSale(rt.db, a.user, input(p, a.session, { mode: 'PENDING', payments: [] }))
   const confirmed = await svc.confirmSale(rt.db, a.user, pending.id, schemas.confirmSaleSchema.parse({
@@ -423,6 +433,8 @@ test('Cliente por DNI: si existe jala sus datos para venta, envío y reporte; si
   assert.equal(reportRow.departamento, 'Arequipa')
   assert.equal(reportRow.provincia, 'Arequipa')
   assert.equal(reportRow.distrito, 'Yanahuara')
+  assert.equal(reportRow.ubicacion, 'Arequipa / Arequipa / Yanahuara')
+  assert.match(reportRow.responsable, /^QA /)
 
   const editedResponse = await fetch(base + '/api/admin/shipments/' + sale.shipment.id, {
     method: 'PATCH',
