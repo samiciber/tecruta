@@ -1,7 +1,7 @@
 .workspace{--workspace-header:132px;color-scheme:light}
 .dark .workspace{color-scheme:dark}
 .workspace-header{@apply sticky top-0 z-30 border-b border-paper-line bg-white dark:border-night-line dark:bg-night-surface;}
-.workspace-top{@apply mx-auto flex max-w-[1560px] items-center justify-between gap-3 px-4 py-3 sm:px-6;}
+.workspace-top{@apply flex items-center justify-between gap-3 px-4 py-3 sm:px-6;}
 .workspace-brand{@apply flex shrink-0 items-center gap-3 text-lg font-bold tracking-tight;}
 .workspace-brand small{@apply block text-[11px] font-medium tracking-normal text-ink-soft dark:text-paper/60;}
 .workspace-mark{@apply flex h-10 w-10 items-center justify-center rounded-xl bg-route text-base font-black text-white;}
@@ -16,10 +16,10 @@
 .workspace-account-menu p{@apply border-b border-paper-line px-3 py-3 text-sm font-semibold dark:border-night-line;}
 .workspace-account-menu small{@apply mt-1 block text-xs font-normal text-ink-soft dark:text-paper/60;}
 .workspace-account-menu a,.workspace-account-menu button{@apply flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm hover:bg-paper dark:hover:bg-night;}
-.workspace-navigation{@apply mx-auto grid max-w-[1560px] grid-flow-col auto-cols-fr gap-1 px-3 pb-2 sm:px-6;}
+.workspace-navigation{@apply grid grid-flow-col auto-cols-fr gap-1 px-3 pb-2 sm:px-6;}
 .workspace-navigation :is(a,button){@apply flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-semibold text-ink-soft transition-colors hover:bg-paper dark:text-paper/70 dark:hover:bg-night sm:flex-row sm:gap-2 sm:px-4 sm:text-sm;}
 .workspace-navigation :is(a[aria-current=page],button[data-active=true]){@apply bg-route text-white shadow-sm;}
-.workspace-content{@apply mx-auto max-w-[1560px] px-4 py-6 sm:px-6 sm:py-8;}
+.workspace-content{@apply px-4 py-6 sm:px-6 sm:py-8;}
 .workspace :is(a,button,summary,input,select,textarea):focus-visible{@apply outline outline-2 outline-offset-2 outline-route;}
 .workspace :is(input,textarea)::placeholder{@apply text-ink-soft/70 dark:text-paper/50;}
 .workspace-skip{@apply fixed left-4 top-2 z-50 -translate-y-20 rounded-lg bg-route p-3 text-white focus:translate-y-0;}
