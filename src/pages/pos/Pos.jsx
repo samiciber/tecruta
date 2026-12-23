@@ -754,7 +754,6 @@ function PosWorkspace({ user, token }) {
                         <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100">
                           <p className="font-semibold">{customer.name}</p>
                           <p className="mt-1 text-xs">DNI {customer.document}{customer.phone ? ` · Tel. ${customer.phone}` : ''}{customer.email ? ` · ${customer.email}` : ''}</p>
-                          {(customer.department || customer.province || customer.district) && <p className="mt-1 text-xs">{[customer.department, customer.province, customer.district].filter(Boolean).join(' / ')}</p>}
                           {customer.address && <p className="mt-1 text-xs">Dirección: {customer.address}</p>}
                         </div>
                       ) : (
@@ -775,11 +774,18 @@ function PosWorkspace({ user, token }) {
                           <p className="mt-1 font-semibold">{customer.department} / {customer.province} / {customer.district}</p>
                           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Se usa la ubicación del cliente. Si este envío va a otro destino, puedes editarlo luego en Envíos por agencia.</p>
                         </div>
+                      ) : customer.id ? (
+                        <>
+                          <p className="pos-label">Departamento, provincia y distrito del envío</p>
+                          <UbigeoSelector
+                            value={{ departamento: shipping.department, provincia: shipping.province, distrito: shipping.district }}
+                            onChange={(ubigeo) => setShipping(current => ({ ...current, department: ubigeo.departamento, province: ubigeo.provincia, district: ubigeo.distrito }))}
+                          />
+                        </>
                       ) : (
-                        <UbigeoSelector
-                          value={{ departamento: shipping.department, provincia: shipping.province, distrito: shipping.district }}
-                          onChange={(ubigeo) => setShipping(current => ({ ...current, department: ubigeo.departamento, province: ubigeo.provincia, district: ubigeo.distrito }))}
-                        />
+                        <p className="rounded-xl border border-dashed border-slate-300 p-3 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                          {customerCreating ? 'La ubicación se registra en el formulario del cliente de arriba; no hace falta escribirla dos veces.' : 'Elige o agrega un cliente para usar su ubicación en el envío.'}
+                        </p>
                       )}
                     </div>
                     <label className="pos-label sm:col-span-2">Agencia o dirección de recojo (opcional)
