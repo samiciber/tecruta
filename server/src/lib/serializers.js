@@ -117,6 +117,15 @@ export function serializeProduct(product) {
   }
 }
 
+// DTO exclusivo del panel: incluye el costo de compra, que nunca debe
+// exponerse en las respuestas públicas de la tienda.
+export function serializeAdminProduct(product) {
+  return {
+    ...serializeProduct(product),
+    cost: product.cost !== null && product.cost !== undefined ? Number(product.cost) : null,
+  }
+}
+
 // Explicit opt-in DTO: existing integrations retain the complete response.
 export const productCardSelect = {
   id: true, slug: true, sku: true, name: true, brand: true, price: true,

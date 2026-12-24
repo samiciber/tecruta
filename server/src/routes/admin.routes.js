@@ -12,7 +12,7 @@ import { ORDER_STATUSES } from '../lib/orderPolicy.js'
 import { z } from 'zod'
 import { validate } from '../middleware/validate.js'
 import { productCreateSchema, productUpdateSchema, categoryCreateSchema, categoryUpdateSchema, paymentMethodUpdateSchema } from '../lib/adminSchemas.js'
-import { createAdminProduct, updateAdminProduct } from '../lib/adminProducts.js'
+import { createAdminProduct, getAdminProduct, listAdminProducts, updateAdminProduct } from '../lib/adminProducts.js'
 
 export function createAdminRouter({ uploadImage = uploadImageToCloudinary, uploadModel = uploadModelToCloudinary, uploadVideo = uploadVideoToCloudinary } = {}) {
   const adminRouter = Router()
@@ -33,6 +33,20 @@ export function createAdminRouter({ uploadImage = uploadImageToCloudinary, uploa
   // -----------------------------------------------------------------------
   // Productos: crear, editar (precio, stock, destacado, etc.), eliminar.
   // -----------------------------------------------------------------------
+
+  adminRouter.get(
+    '/products',
+    asyncHandler(async (_req, res) => {
+      res.json(await listAdminProducts(prisma))
+    }),
+  )
+
+  adminRouter.get(
+    '/products/:id',
+    asyncHandler(async (req, res) => {
+      res.json(await getAdminProduct(prisma, req.params.id))
+    }),
+  )
 
   adminRouter.post(
     '/products',

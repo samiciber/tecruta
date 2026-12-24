@@ -1,12 +1,26 @@
-import React, { useContext, useEffect, useId, useRef, useState } from 'react'
+import React, { useContext, useEffect, useRef, useState } from 'react'
 import { Plus, X, Upload, Loader2 } from 'lucide-react'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { useAuth } from '../../hooks/useAuth.js'
 import { api } from '../../services/api.js'
 import { useUnsavedContent } from '../../hooks/useUnsavedContent.js'
+import { formatCurrency } from '../../utils/formatCurrency.js'
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024 // 5MB — de sobra para una foto de producto
 const MAX_MODEL_BYTES = 15 * 1024 * 1024 // 15MB — techo duro; lo ideal es 2-3MB comprimido
+
+function FormField({ label, required = false, help, className = '', children }) {
+  return (
+    <label className={`flex min-w-0 flex-col gap-1.5 text-sm ${className}`}>
+      <span className="text-xs font-semibold text-ink-soft dark:text-paper/70">
+        {label}
+        {required && <span className="text-signal-red"> *</span>}
+      </span>
+      {children}
+      {help && <span className="text-[11px] font-normal leading-4 text-ink-soft dark:text-paper/50">{help}</span>}
+    </label>
+  )
+}
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -25,6 +39,7 @@ const emptyValues = {
   barcode: '',
   brand: '',
   price: '',
+  cost: '',
   compareAtPrice: '',
   stock: '0',
   stockReason: '',
@@ -61,6 +76,7 @@ export function productToFormValues(product) {
     barcode: product.barcode || '',
     brand: product.brand || '',
     price: product.price != null ? String(product.price) : '',
+    cost: product.cost != null ? String(product.cost) : '',
     compareAtPrice: product.compareAtPrice != null ? String(product.compareAtPrice) : '',
     stock: product.stock != null ? String(product.stock) : '0',
     stockReason: '',
@@ -86,7 +102,6 @@ export function productToFormValues(product) {
 }
 
 export default function ProductForm({ categories, initialValues, submitting, onSubmit, onCancel, submitLabel = 'Crear producto' }) {
-  const brandHelpId = useId()
   const toast = useContext(ToastContext)
   const { token } = useAuth()
   const isCreate = !initialValues
@@ -105,9 +120,15 @@ export default function ProductForm({ categories, initialValues, submitting, onS
   // la fila que se está subiendo ('main' para la imagen principal, o el
   // índice del array `images`).
   const [uploadingKey, setUploadingKey] = useState(null)
+  const [show3D, setShow3D] = useState(Boolean(initialValues?.enable3D))
 
   const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }))
   const setChecked = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.checked }))
+  const salePrice = form.price === '' ? NaN : Number(form.price)
+  const purchaseCost = form.cost === '' ? null : Number(form.cost)
+  const hasProfit = Number.isFinite(salePrice) && salePrice >= 0 && purchaseCost !== null && Number.isFinite(purchaseCost) && purchaseCost >= 0
+  const unitProfit = hasProfit ? salePrice - purchaseCost : null
+  const profitMargin = hasProfit && salePrice > 0 ? (unitProfit / salePrice) * 100 : null
 
   // Imágenes
   const setImageAt = (i, value) => setForm((f) => ({ ...f, images: f.images.map((img, idx) => (idx === i ? value : img)) }))
@@ -216,6 +237,18 @@ export default function ProductForm({ categories, initialValues, submitting, onS
       toast?.showToast('Completa al menos nombre, categoría y precio.', 'error')
       return
     }
+    if (!Number.isFinite(Number(form.price)) || Number(form.price) < 0) {
+      toast?.showToast('Ingresa un precio de venta válido (0 o mayor).', 'error')
+      return
+    }
+    if (form.cost !== '' && (!Number.isFinite(Number(form.cost)) || Number(form.cost) < 0)) {
+      toast?.showToast('Ingresa un costo de compra válido (0 o mayor).', 'error')
+      return
+    }
+    if (form.compareAtPrice !== '' && (!Number.isFinite(Number(form.compareAtPrice)) || Number(form.compareAtPrice) < 0)) {
+      toast?.showToast('Ingresa un precio anterior válido (0 o mayor).', 'error')
+      return
+    }
 
     const images = form.images.map((url) => url.trim()).filter(Boolean)
     const specifications = form.specifications
@@ -241,6 +274,7 @@ export default function ProductForm({ categories, initialValues, submitting, onS
       barcode: form.barcode.trim() || null,
       brand: form.brand.trim() || null,
       price: Number(form.price),
+      cost: form.cost === '' ? null : Number(form.cost),
       compareAtPrice: form.compareAtPrice === '' ? null : Number(form.compareAtPrice),
       ...(!initialValues ? { stock: Number(form.stock || 0) }
         : Number(form.stock) !== Number(initialValues.stock) ? { stock: Number(form.stock), expectedStock: Number(initialValues.stock) } : {}),
@@ -261,90 +295,120 @@ export default function ProductForm({ categories, initialValues, submitting, onS
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-6 rounded-xl2 border border-paper-line p-4 dark:border-night-line sm:p-5">
-      {/* Datos principales */}
-      <div>
-        <p className="mb-2 text-sm font-semibold text-ink dark:text-paper">Datos principales</p>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {isCreate ? (
-            <p className="flex min-h-11 items-center rounded-xl border border-dashed border-paper-line px-4 text-xs leading-5 text-ink-soft dark:border-night-line dark:text-paper/60">
-              El slug se genera automáticamente a partir del nombre.
-            </p>
-          ) : (
-            <input className="input-tr" placeholder="slug (ej: cargador-nuevo)" value={form.slug} onChange={set('slug')} />
-          )}
-          <input className="input-tr sm:col-span-2" placeholder="Nombre del producto" value={form.name} onChange={set('name')} />
-          <select className="input-tr" value={form.category} onChange={set('category')}>
-            {categories.map((c) => (
-              <option key={c.slug} value={c.slug}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <input className="input-tr" placeholder="SKU interno (opcional)" value={form.sku} onChange={set('sku')} maxLength={40} />
-          <label className="flex min-w-0 flex-col gap-1">
-            <span id={`${brandHelpId}-label`} className="sr-only">Marca</span>
-            <input className="input-tr" placeholder="Marca (ej: UGREEN)" value={form.brand} onChange={set('brand')} aria-labelledby={`${brandHelpId}-label`} aria-describedby={brandHelpId} />
-            <span id={brandHelpId} className="text-xs text-ink-soft dark:text-paper/60">Usa una marca creada en Admin → Marcas. Vacío quita la marca.</span>
-          </label>
-          <input type="number" step="0.01" className="input-tr" placeholder="Precio (S/)" value={form.price} onChange={set('price')} />
-          <input
-            type="number"
-            step="0.01"
-            className="input-tr"
-            placeholder="Antes de (S/, opcional)"
-            value={form.compareAtPrice}
-            onChange={set('compareAtPrice')}
-          />
-          <label className="flex min-w-0 flex-col gap-1">
-            <input type="number" min="0" step="1" className="input-tr" placeholder="Existencias" value={form.stock} onChange={set('stock')} />
-            <input className="input-tr" placeholder="Motivo si cambia el stock" value={form.stockReason} onChange={set('stockReason')} maxLength={240} />
-          </label>
-          <label className="flex items-center gap-2 text-sm text-ink-soft dark:text-paper/60">
-            <input
-              type="checkbox"
-              checked={form.featured}
-              onChange={setChecked('featured')}
-              className="h-4 w-4 rounded border-paper-line text-route dark:border-night-line"
-            />
-            Destacado
-          </label>
-          <label className="flex items-center gap-2 text-sm text-ink-soft dark:text-paper/60">
-            <input
-              type="checkbox"
-              checked={form.bestSeller}
-              onChange={setChecked('bestSeller')}
-              className="h-4 w-4 rounded border-paper-line text-route dark:border-night-line"
-            />
-            Best seller
-          </label>
+    <form onSubmit={handleSubmit} className="flex flex-col gap-5 rounded-xl2 border border-paper-line bg-white p-4 dark:border-night-line dark:bg-night-surface sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-paper-line bg-paper p-4 dark:border-night-line dark:bg-night">
+        <div>
+          <p className="font-display text-base font-bold text-ink dark:text-paper">{isCreate ? 'Nuevo producto' : 'Editar producto'}</p>
+          <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">
+            Completa primero lo marcado con <span className="font-semibold text-signal-red">*</span>. Los demás campos son opcionales y puedes ajustarlos después.
+          </p>
         </div>
-        <label className="mt-3 flex flex-col gap-1">
-          <span className="sr-only">Código de barras (opcional)</span>
-          <input
-            className="input-tr font-mono"
-            placeholder="Código de barras (opcional, ej: 7501234567890)"
-            value={form.barcode}
-            onChange={set('barcode')}
-            maxLength={128}
-            autoComplete="off"
-            aria-label="Código de barras (opcional)"
-          />
-          <span className="text-xs text-ink-soft dark:text-paper/60">
-            Se usa para escanear en Vender. Déjalo vacío si el producto no tiene. Se conserva con ceros iniciales.
-          </span>
-        </label>
+        <span className="rounded-full bg-route-soft px-3 py-1 text-xs font-semibold text-route dark:bg-route-softDark dark:text-blue-200">
+          {isCreate ? 'Alta rápida' : 'Edición'}
+        </span>
       </div>
 
+      {/* Datos principales */}
+      <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
+        <div className="mb-3">
+          <h3 className="font-display text-base font-bold text-ink dark:text-paper">Datos principales</h3>
+          <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">Nombre, categoría, precio, costo y stock: con esto el producto ya se puede crear.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <FormField label="Nombre del producto" required className="sm:col-span-2">
+            <input className="input-tr" placeholder="Ej: Cable USB-C 240W" value={form.name} onChange={set('name')} maxLength={200} autoFocus={isCreate} />
+          </FormField>
+          <FormField label="Categoría" required>
+            <select className="input-tr" value={form.category} onChange={set('category')}>
+              {!categories.length && <option value="">Sin categorías</option>}
+              {categories.map((c) => (
+                <option key={c.slug} value={c.slug}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </FormField>
+          <FormField label="Precio de venta (S/)" required help="Precio que verá el cliente en la tienda y en Vender.">
+            <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.price} onChange={set('price')} />
+          </FormField>
+          <FormField label="Costo de compra (S/)" help="Opcional. Se usa solo en el panel para calcular la ganancia.">
+            <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.cost} onChange={set('cost')} />
+          </FormField>
+          <FormField label="Antes de (S/)" help="Opcional. Precio tachado si está en oferta.">
+            <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.compareAtPrice} onChange={set('compareAtPrice')} />
+          </FormField>
+          {hasProfit && (
+            <div className={`sm:col-span-3 rounded-xl border p-3 ${unitProfit >= 0 ? 'border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100' : 'border-red-200 bg-red-50 text-red-950 dark:border-red-900 dark:bg-red-950/40 dark:text-red-100'}`}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold opacity-70">{unitProfit >= 0 ? 'Ganancia por unidad' : 'Pérdida por unidad'}</p>
+                  <p className="text-2xl font-bold">{formatCurrency(unitProfit)}</p>
+                </div>
+                <div className="text-right text-xs leading-5">
+                  <p><span className="opacity-70">Precio venta:</span> <strong>{formatCurrency(salePrice)}</strong></p>
+                  <p><span className="opacity-70">Costo:</span> <strong>{formatCurrency(purchaseCost)}</strong></p>
+                  <p><span className="opacity-70">Margen:</span> <strong>{profitMargin != null ? `${profitMargin.toFixed(1)}%` : '—'}</strong></p>
+                </div>
+              </div>
+            </div>
+          )}
+          <FormField label={isCreate ? 'Stock inicial' : 'Existencias'} help={isCreate ? 'Cantidad disponible al crear el producto.' : 'Cambia el stock solo si necesitas corregirlo.'}>
+            <input type="number" min="0" step="1" inputMode="numeric" className="input-tr" placeholder="0" value={form.stock} onChange={set('stock')} />
+          </FormField>
+          <FormField label="Motivo si cambia el stock" className="sm:col-span-2" help={isCreate ? 'Obligatorio si el stock inicial es mayor que cero.' : 'Obligatorio si cambias las existencias.'}>
+            <input className="input-tr" placeholder="Ej: Compra de mercadería, corrección de conteo…" value={form.stockReason} onChange={set('stockReason')} maxLength={240} />
+          </FormField>
+          <div className="flex flex-wrap gap-3 sm:col-span-3">
+            <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm ${form.featured ? 'border-route bg-route-soft/60 dark:bg-route-softDark/40' : 'border-paper-line dark:border-night-line'}`}>
+              <input type="checkbox" checked={form.featured} onChange={setChecked('featured')} className="mt-0.5 h-4 w-4 rounded border-paper-line text-route dark:border-night-line" />
+              <span><strong className="block text-ink dark:text-paper">Destacado</strong><small className="block text-xs text-ink-soft dark:text-paper/60">Aparece en la sección de destacados.</small></span>
+            </label>
+            <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm ${form.bestSeller ? 'border-route bg-route-soft/60 dark:bg-route-softDark/40' : 'border-paper-line dark:border-night-line'}`}>
+              <input type="checkbox" checked={form.bestSeller} onChange={setChecked('bestSeller')} className="mt-0.5 h-4 w-4 rounded border-paper-line text-route dark:border-night-line" />
+              <span><strong className="block text-ink dark:text-paper">Best seller</strong><small className="block text-xs text-ink-soft dark:text-paper/60">Se muestra como más vendido.</small></span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      {/* Códigos e identificación */}
+      <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
+        <div className="mb-3">
+          <h3 className="font-display text-base font-bold text-ink dark:text-paper">Códigos e identificación</h3>
+          <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">Opcionales. Sirven para buscar, escanear o identificar el producto.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <FormField label="SKU interno" help="Si lo dejas vacío se genera automáticamente.">
+            <input className="input-tr font-mono" placeholder="Ej: TR-0001" value={form.sku} onChange={set('sku')} maxLength={40} />
+          </FormField>
+          <FormField label="Código de barras" help="Se usa para escanear en Vender. Se conserva con ceros iniciales.">
+            <input className="input-tr font-mono" placeholder="Ej: 7501234567890" value={form.barcode} onChange={set('barcode')} maxLength={128} autoComplete="off" />
+          </FormField>
+          <FormField label="Marca" help="Usa una marca creada en Admin → Marcas. Vacío quita la marca.">
+            <input className="input-tr" placeholder="Ej: UGREEN" value={form.brand} onChange={set('brand')} />
+          </FormField>
+          <FormField label="Slug (URL)" className="sm:col-span-3" help={isCreate ? 'Se genera automáticamente a partir del nombre.' : 'Dirección del producto en la tienda, por ejemplo: cargador-nuevo.'}>
+            {isCreate ? (
+              <input className="input-tr font-mono opacity-60" value="Se genera automáticamente" disabled readOnly />
+            ) : (
+              <input className="input-tr font-mono" placeholder="cargador-nuevo" value={form.slug} onChange={set('slug')} />
+            )}
+          </FormField>
+        </div>
+      </section>
+
       {/* Imágenes */}
-      <div>
-        <p className="mb-2 text-sm font-semibold text-ink dark:text-paper">Imágenes</p>
-        <div className="mb-2 flex items-center gap-2">
+      <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
+        <h3 className="font-display text-base font-bold text-ink dark:text-paper">Imágenes</h3>
+        <p className="mb-3 mt-1 text-xs text-ink-soft dark:text-paper/60">La imagen principal se muestra en el catálogo; las adicionales forman la galería.</p>
+        <p className="mb-1 text-xs font-semibold text-ink-soft dark:text-paper/70">Imagen principal (opcional)</p>
+        <div className="mb-4 flex items-center gap-2">
           <input
             className="input-tr flex-1"
-            placeholder="Imagen principal (opcional — si la dejas vacía, se usa la primera de la lista de abajo)"
+            placeholder="URL de la imagen principal o sube un archivo"
             value={form.image}
             onChange={set('image')}
+            aria-label="Imagen principal"
           />
           <label
             className={`flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-paper-line px-3 text-xs font-medium text-ink-soft transition-colors hover:border-ink/30 hover:text-ink dark:border-night-line dark:text-paper/60 dark:hover:border-paper/30 dark:hover:text-paper ${
@@ -361,6 +425,7 @@ export default function ProductForm({ categories, initialValues, submitting, onS
             />
           </label>
         </div>
+        <p className="mb-1 text-xs font-semibold text-ink-soft dark:text-paper/70">Galería adicional</p>
         <div className="flex flex-col gap-2">
           {form.images.map((url, i) => (
             <div key={i} className="flex items-center gap-2">
@@ -376,9 +441,10 @@ export default function ProductForm({ categories, initialValues, submitting, onS
               )}
               <input
                 className="input-tr flex-1"
-                placeholder={`URL de imagen ${i + 1}`}
+                placeholder={`URL de la imagen ${i + 1}`}
                 value={url}
                 onChange={(e) => setImageAt(i, e.target.value)}
+                aria-label={`URL de imagen ${i + 1}`}
               />
               <label
                 className={`flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-paper-line px-3 text-xs font-medium text-ink-soft transition-colors hover:border-ink/30 hover:text-ink dark:border-night-line dark:text-paper/60 dark:hover:border-paper/30 dark:hover:text-paper ${
@@ -400,30 +466,37 @@ export default function ProductForm({ categories, initialValues, submitting, onS
           ))}
         </div>
         <button type="button" onClick={addImage} className="btn-secondary mt-2 inline-flex items-center gap-1.5">
-          <Plus className="h-3.5 w-3.5" /> Agregar imagen
+          <Plus className="h-3.5 w-3.5" /> Agregar imagen a la galería
         </button>
-      </div>
+      </section>
 
       {/* Descripciones */}
-      <div>
-        <p className="mb-2 text-sm font-semibold text-ink dark:text-paper">Descripción</p>
-        <input
-          className="input-tr mb-2"
-          placeholder="Descripción corta"
-          value={form.shortDescription}
-          onChange={set('shortDescription')}
-        />
-        <textarea
-          className="input-tr min-h-[120px] resize-y py-2 text-sm leading-relaxed"
-          placeholder={'Descripción completa. Puedes usar líneas con "•" para viñetas, igual que en products.js.'}
-          value={form.description}
-          onChange={set('description')}
-        />
-      </div>
+      <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
+        <h3 className="mb-3 font-display text-base font-bold text-ink dark:text-paper">Descripción</h3>
+        <div className="grid gap-4">
+          <FormField label="Descripción corta" help="Se muestra en tarjetas y resultados de búsqueda.">
+            <input
+              className="input-tr"
+              placeholder="Resumen breve del producto"
+              value={form.shortDescription}
+              onChange={set('shortDescription')}
+            />
+          </FormField>
+          <FormField label="Descripción completa" help="Puedes usar líneas con • para viñetas.">
+            <textarea
+              className="input-tr min-h-[140px] resize-y py-2 text-sm leading-relaxed"
+              placeholder="Detalla características, medidas, materiales…"
+              value={form.description}
+              onChange={set('description')}
+            />
+          </FormField>
+        </div>
+      </section>
 
       {/* Tags */}
-      <div>
-        <p className="mb-2 text-sm font-semibold text-ink dark:text-paper">Etiquetas (tags)</p>
+      <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
+        <h3 className="font-display text-base font-bold text-ink dark:text-paper">Etiquetas</h3>
+        <p className="mb-3 mt-1 text-xs text-ink-soft dark:text-paper/60">Ayudan a buscar el producto. Escribe una y pulsa Enter o Agregar.</p>
         {form.tags.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-1.5">
             {form.tags.map((tag) => (
@@ -446,17 +519,18 @@ export default function ProductForm({ categories, initialValues, submitting, onS
             value={tagInput}
             onChange={(e) => setTagInput(e.target.value)}
             onKeyDown={handleTagKeyDown}
+            aria-label="Nueva etiqueta"
           />
           <button type="button" onClick={addTag} className="btn-secondary shrink-0">
             Agregar
           </button>
         </div>
-      </div>
+      </section>
 
       {/* Especificaciones */}
-      <div>
-        <p className="mb-1 text-sm font-semibold text-ink dark:text-paper">Especificaciones</p>
-        <p className="mb-2 text-xs text-ink-soft dark:text-paper/50">
+      <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
+        <h3 className="font-display text-base font-bold text-ink dark:text-paper">Especificaciones</h3>
+        <p className="mb-2 mt-1 text-xs text-ink-soft dark:text-paper/50">
           Cada fila es un par etiqueta / valor (ej: "Modelo" → "EC602"). "Modelo" y "Código" ya están agregados abajo — solo
           completa el valor o bórralos si no aplican.
         </p>
@@ -497,18 +571,20 @@ export default function ProductForm({ categories, initialValues, submitting, onS
             + Código
           </button>
         </div>
-      </div>
+      </section>
 
-      <div className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
-        <label className="mb-3 flex items-center gap-2">
+      <details className="rounded-xl2 border border-paper-line p-4 dark:border-night-line" open={show3D} onToggle={(e) => setShow3D(e.currentTarget.open)}>
+        <summary className="cursor-pointer font-display text-base font-bold text-ink dark:text-paper">Visor 3D (opcional)</summary>
+        <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">Actívalo si quieres mostrar un modelo .glb/.gltf. Si está apagado, la ficha usa la galería de imágenes normal.</p>
+        <div className="mt-3 flex flex-col gap-3">
+        <label className="flex items-center gap-2 self-start text-sm text-ink dark:text-paper">
           <input
             type="checkbox"
             checked={form.enable3D}
             onChange={setChecked('enable3D')}
             className="h-4 w-4 rounded text-route focus:ring-route"
           />
-          <span className="font-display text-sm font-semibold text-ink dark:text-paper">Visor 3D</span>
-          <span className="text-xs text-ink-soft/70 dark:text-paper/40">(opcional — si lo dejas apagado, la ficha usa la galería de imágenes normal)</span>
+          Activar visor 3D
         </label>
 
         {form.enable3D && (
@@ -582,9 +658,10 @@ export default function ProductForm({ categories, initialValues, submitting, onS
             </div>
           </div>
         )}
-      </div>
+        </div>
+      </details>
 
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4 border-t border-paper-line pt-4 dark:border-night-line">
         <button type="submit" disabled={submitting || uploadingKey !== null} className="btn-primary">
           {submitting ? 'Guardando…' : submitLabel}
         </button>
@@ -595,6 +672,7 @@ export default function ProductForm({ categories, initialValues, submitting, onS
         >
           Cancelar
         </button>
+        <span className="text-xs text-ink-soft dark:text-paper/50">* Campos obligatorios</span>
       </div>
     </form>
   )

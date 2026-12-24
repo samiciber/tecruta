@@ -1,4 +1,4 @@
-import { serializeProduct } from './serializers.js'
+import { serializeAdminProduct } from './serializers.js'
 import { changeStockFromProductEditor, InventoryError, recordConfirmedMovement } from './inventoryService.js'
 import { ensureProductBarcode, ensureSkuAvailable } from './productIdentity.js'
 import { slugify } from './slug.js'
@@ -131,7 +131,7 @@ export async function createAdminProduct(db, input, userId = null) {
       createdById: userId,
       confirmedById: userId,
     })
-    return serializeProduct(await tx.product.findUnique({ where: { id: row.id }, include }))
+    return serializeAdminProduct(await tx.product.findUnique({ where: { id: row.id }, include }))
   })
 }
 export async function updateAdminProduct(db, id, input, userId = null) {
@@ -173,6 +173,17 @@ export async function updateAdminProduct(db, id, input, userId = null) {
       await tx.productImage.deleteMany({ where: { productId: id } })
       if (images.length) await tx.productImage.createMany({ data: images.map((url, position) => ({ url, position, productId: id })) })
     }
-    return serializeProduct(await tx.product.findUnique({ where: { id }, include }))
+    return serializeAdminProduct(await tx.product.findUnique({ where: { id }, include }))
   })
+}
+
+export async function listAdminProducts(db) {
+  const rows = await db.product.findMany({ include, orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }] })
+  return rows.map(serializeAdminProduct)
+}
+
+export async function getAdminProduct(db, id) {
+  const row = await db.product.findUnique({ where: { id }, include })
+  if (!row) throw missing()
+  return serializeAdminProduct(row)
 }

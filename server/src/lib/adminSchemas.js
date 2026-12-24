@@ -32,7 +32,7 @@ const productFields = {
   slug: slug.optional(),
   name: text('El nombre'), category: text('La categoría'), sku, barcode,
   brand: optionalText(120), brandId: text('El ID de marca').nullable().optional(),
-  price: money, compareAtPrice: money.nullable().optional(), stock: stock.optional(), expectedStock: stock.optional(), stockReason: optionalText(240),
+  price: money, cost: money.nullable().optional(), compareAtPrice: money.nullable().optional(), stock: stock.optional(), expectedStock: stock.optional(), stockReason: optionalText(240),
   featured: boolean.optional(), bestSeller: boolean.optional(),
   image: media.nullable().optional(), images: z.array(media.refine(value => value !== null, 'La URL de imagen no puede estar vacía.'), { error: 'Las imágenes deben ser una lista.' }).max(50, 'Máximo 50 imágenes.').optional(),
   description: optionalText(), shortDescription: optionalText(2000),

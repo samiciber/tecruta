@@ -208,6 +208,8 @@ export const api = {
   // Todo esto requiere el token de una cuenta con rol ADMIN (lo rechaza
   // el backend si no lo es). Usado únicamente por el panel /admin.
   admin: {
+    getProducts: token => request('/api/admin/products', { token }),
+    getProduct: (id, token) => request(`/api/admin/products/${encodeURIComponent(id)}`, { token }),
     searchHomeProducts: (params, token) => request(`/api/admin/home-layout/products?${new URLSearchParams(params)}`, { token }),
     getFooter: token => request('/api/admin/footer-content', { token }),
     saveFooter: (body, token) => request('/api/admin/footer-content', { method: 'PUT', body, token }),

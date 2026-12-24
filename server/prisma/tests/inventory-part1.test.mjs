@@ -51,6 +51,29 @@ test('Crear producto sin slug genera enlace único y conserva enlaces explícito
   assert.equal((await api('/api/products/' + a.data.slug)).data.id, a.data.id)
 })
 
+test('Costo de compra: solo visible en el panel, editable y nunca expuesto en la tienda', async () => {
+  const category = await rt.db.category.findUnique({ where: { slug: 'qa-inventory' } })
+  const base = { name: 'Producto con costo QA', category: category.slug, price: 100, stock: 0 }
+  const created = await api('/api/admin/products', { user: rt.admin, method: 'POST', body: { ...base, cost: 60 } })
+  assert.equal(created.status, 201)
+  assert.equal(created.data.cost, 60)
+  assert.equal((await api('/api/products/' + created.data.slug)).data.cost, undefined)
+  const list = await api('/api/admin/products', { user: rt.admin })
+  assert.equal(list.status, 200)
+  assert.equal(list.data.find((row) => row.id === created.data.id).cost, 60)
+  const detail = await api('/api/admin/products/' + created.data.id, { user: rt.admin })
+  assert.equal(detail.status, 200)
+  assert.equal(detail.data.cost, 60)
+  const updated = await api('/api/admin/products/' + created.data.id, { user: rt.admin, method: 'PATCH', body: { cost: 55.5 } })
+  assert.equal(updated.status, 200)
+  assert.equal(updated.data.cost, 55.5)
+  const cleared = await api('/api/admin/products/' + created.data.id, { user: rt.admin, method: 'PATCH', body: { cost: null } })
+  assert.equal(cleared.status, 200)
+  assert.equal(cleared.data.cost, null)
+  assert.equal((await api('/api/admin/products', { user: rt.warehouse })).status, 403)
+  assert.equal((await api('/api/admin/products', { user: rt.admin, method: 'POST', body: { ...base, cost: -1 } })).status, 400)
+})
+
 test('SKU, fabricante e internos: ceros iniciales y unicidad cruzada concurrente', async () => {
   const a = await rt.product(), b = await rt.product()
   const add = (product, code) => inv('/products/' + product.id + '/barcodes', { method: 'POST', user: rt.warehouse, body: { code, kind: 'MANUFACTURER' } })

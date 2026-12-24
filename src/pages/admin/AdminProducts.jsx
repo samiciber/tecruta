@@ -5,6 +5,7 @@ import { api } from '../../services/api.js'
 import { useAuth } from '../../hooks/useAuth.js'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { STORE_ORIGIN } from '../../app/urls.js'
+import { formatCurrency } from '../../utils/formatCurrency.js'
 import ProductForm, { productToFormValues } from './ProductForm.jsx'
 import ProductStockPanel, { MOVEMENT_TYPE_LABEL, stockStatus } from './ProductStockPanel.jsx'
 
@@ -36,8 +37,18 @@ function ProductPagination({ page, pages, total, onChange, position }) {
 
 function ProductRow({ product, categories, token, onSaved, onDeleted, lastMovement, recentOut }) {
   const toast = useContext(ToastContext)
+  // Compatibilidad con una API aún sin /api/admin/products/:id: si falla,
+  // se usa el detalle público (sin costo) para no romper la recarga.
+  const refreshProduct = async () => {
+    try {
+      return await api.admin.getProduct(product.id, token)
+    } catch {
+      return api.getProductBySlug(product.slug)
+    }
+  }
   const [draft, setDraft] = useState({
     price: product.price,
+    cost: product.cost ?? '',
     compareAtPrice: product.compareAtPrice ?? '',
     featured: product.featured,
     bestSeller: product.bestSeller,
@@ -53,6 +64,7 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
   useEffect(() => {
     setDraft({
       price: product.price,
+      cost: product.cost ?? '',
       compareAtPrice: product.compareAtPrice ?? '',
       featured: product.featured,
       bestSeller: product.bestSeller,
@@ -62,6 +74,7 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
 
   const dirty =
     Number(draft.price) !== product.price ||
+    (draft.cost === '' ? null : Number(draft.cost)) !== (product.cost ?? null) ||
     (draft.compareAtPrice === '' ? null : Number(draft.compareAtPrice)) !== product.compareAtPrice ||
     draft.featured !== product.featured ||
     draft.bestSeller !== product.bestSeller ||
@@ -79,6 +92,7 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
         product.id,
         {
           price: Number(draft.price),
+          cost: draft.cost === '' ? null : Number(draft.cost),
           compareAtPrice: draft.compareAtPrice === '' ? null : Number(draft.compareAtPrice),
           featured: draft.featured,
           bestSeller: draft.bestSeller,
@@ -94,7 +108,7 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
       // la fila no quede mostrando números viejos.
       if (err.status === 409 && err.message.includes('stock cambió')) {
         try {
-          const fresh = await api.getProductBySlug(product.slug)
+          const fresh = await refreshProduct()
           onSaved(fresh)
           toast?.showToast('El stock cambió en otro lugar. Se recargaron los valores actuales: revisa y vuelve a guardar.', 'error')
         } catch {
@@ -129,7 +143,7 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
     } catch (err) {
       if (err.status === 409 && err.message.includes('stock cambió')) {
         try {
-          const fresh = await api.getProductBySlug(product.slug)
+          const fresh = await refreshProduct()
           onSaved(fresh)
           toast?.showToast('El stock cambió en otro lugar. Se recargaron los valores actuales: revisa y vuelve a guardar.', 'error')
         } catch {
@@ -145,13 +159,18 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
 
   const handleStockChanged = async () => {
     try {
-      const fresh = await api.getProductBySlug(product.slug)
+      const fresh = await refreshProduct()
       onSaved(fresh)
     } catch (err) {
       toast?.showToast(err.message, 'error')
     }
   }
   const productStatus = stockStatus(product.stock)
+  const salePrice = draft.price === '' ? NaN : Number(draft.price)
+  const costValue = draft.cost === '' ? null : Number(draft.cost)
+  const profitInfo = Number.isFinite(salePrice) && salePrice >= 0 && costValue !== null && Number.isFinite(costValue) && costValue >= 0
+    ? { profit: salePrice - costValue, margin: salePrice > 0 ? ((salePrice - costValue) / salePrice) * 100 : null }
+    : null
 
   return (
     <>
@@ -181,6 +200,26 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
         </td>
         <td className="py-2.5 pr-3">
           <input type="number" step="0.01" value={draft.price} onChange={set('price')} className="input-tr h-9 w-24 py-0 text-xs" />
+        </td>
+        <td className="py-2.5 pr-3">
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={draft.cost}
+            onChange={set('cost')}
+            placeholder="—"
+            aria-label={`Costo de compra de ${product.name}`}
+            className="input-tr h-9 w-24 py-0 text-xs"
+          />
+          {profitInfo ? (
+            <p className={`mt-1 text-[11px] font-semibold ${profitInfo.profit >= 0 ? 'text-signal-green' : 'text-signal-red'}`}>
+              {profitInfo.profit >= 0 ? 'Ganancia' : 'Pérdida'} {formatCurrency(profitInfo.profit)}
+              {profitInfo.margin != null ? ` · ${profitInfo.margin.toFixed(1)}%` : ''}
+            </p>
+          ) : (
+            <p className="mt-1 text-[10px] text-ink-soft/60 dark:text-paper/40">Sin costo</p>
+          )}
         </td>
         <td className="py-2.5 pr-3">
           <input
@@ -272,7 +311,7 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
       </tr>
       {expanded && (
         <tr className="border-b border-paper-line last:border-0 dark:border-night-line">
-          <td colSpan={8} className="bg-paper px-3 py-4 dark:bg-night">
+          <td colSpan={9} className="bg-paper px-3 py-4 dark:bg-night">
             <ProductForm
               categories={categories}
               initialValues={productToFormValues(product)}
@@ -286,7 +325,7 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
       )}
       {stockOpen && (
         <tr className="border-b border-paper-line last:border-0 dark:border-night-line">
-          <td colSpan={8} className="bg-paper px-3 py-4 dark:bg-night">
+          <td colSpan={9} className="bg-paper px-3 py-4 dark:bg-night">
             <ProductStockPanel product={product} token={token} onChanged={handleStockChanged} />
           </td>
         </tr>
@@ -322,14 +361,24 @@ export default function AdminProducts() {
       const label = (r) => (r.parentId && byId.get(r.parentId) ? `${label(byId.get(r.parentId))} › ${r.name}` : r.name)
       return rows.map((r) => ({ slug: r.slug, name: r.legacy ? `${r.name} (heredada)` : label(r) })).sort((a, b) => a.name.localeCompare(b.name))
     }
-    Promise.all([api.getProducts(), api.admin.getCategoryTree(token).then(withPaths)])
+    // El endpoint admin trae el costo de compra. Si la API aún no lo tiene
+    // (despliegue pendiente), se usa el catálogo público para no bloquear
+    // la pantalla.
+    const loadProducts = async () => {
+      try {
+        return await api.admin.getProducts(token)
+      } catch {
+        return api.getProducts()
+      }
+    }
+    Promise.all([loadProducts(), api.admin.getCategoryTree(token).then(withPaths)])
       .then(([p, c]) => {
         setProducts(p)
         setCategories(c)
       })
       .catch((err) => toast?.showToast(err.message, 'error'))
       .finally(() => setLoading(false))
-  }, [])
+  }, [token])
 
   const sortedProducts = useMemo(() => [...products].sort((a, b) => activityTime(b) - activityTime(a)), [products])
   const productIdsKey = useMemo(() => products.map((product) => product.id).join(','), [products])
@@ -488,12 +537,13 @@ export default function AdminProducts() {
       </p>
       <ProductPagination page={currentPage} pages={pages} total={filtered.length} onChange={changePage} position="superior" />
       <div ref={listRef} className="overflow-x-auto rounded-xl2 border border-paper-line dark:border-night-line">
-        <table className="w-full min-w-[860px] text-left">
+        <table className="w-full min-w-[1040px] text-left">
           <thead>
             <tr className="border-b border-paper-line bg-paper text-xs uppercase tracking-wide text-ink-soft dark:border-night-line dark:bg-night dark:text-paper/50">
               <th className="px-3 py-2.5 font-medium">Producto</th>
               <th className="px-3 py-2.5 font-medium">Categoría</th>
               <th className="px-3 py-2.5 font-medium">Precio</th>
+              <th className="px-3 py-2.5 font-medium">Costo / Ganancia</th>
               <th className="px-3 py-2.5 font-medium">Antes de</th>
               <th className="px-3 py-2.5 font-medium">Stock</th>
               <th className="px-3 py-2.5 font-medium">Destacado</th>
@@ -520,7 +570,7 @@ export default function AdminProducts() {
       <ProductPagination page={currentPage} pages={pages} total={filtered.length} onChange={changePage} position="inferior" />
       {filtered.length === 0 && <p className="text-sm text-ink-soft dark:text-paper/60">No hay productos que coincidan con la búsqueda o filtro de stock.</p>}
       <p className="text-xs text-ink-soft/70 dark:text-paper/40">
-        Precio, "antes de", categoría, destacado y best seller: cambia el valor y presiona <Save className="inline h-3 w-3" /> para
+        Precio, costo, "antes de", categoría, destacado y best seller: cambia el valor y presiona <Save className="inline h-3 w-3" /> para
         guardar solo esa fila. Usa <strong>Stock / movimiento</strong> para ver el stock real, registrar entradas o salidas y consultar
         sus últimos movimientos. Usa <Pencil className="inline h-3 w-3" /> para editar imágenes, descripción, tags y
         especificaciones completas.

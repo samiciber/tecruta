@@ -28,6 +28,7 @@ const body = extra => ({ slug: 'qa-' + randomUUID(), name: 'QA producto', catego
 async function create(extra = {}) {
   const result = await post('products', body(extra)); assert.equal(result.status, 201, JSON.stringify(result.data)); return result.data
 }
+const publicShape = ({ cost, ...product }) => product
 async function assertPair(product, brandId, name) {
   const row = await db.product.findUnique({ where: { id: product.id } })
   assert.equal(row.brandId, brandId); assert.equal(row.brand, name); assert.equal(product.brand, name)
@@ -82,7 +83,9 @@ test('invalid product requests return Spanish 400 issues and never write', async
 test('creation resolves names and returns the exact public DTO/filter membership', async () => {
   const product = await create({brand:' ugreen ',price:0,stock:0,images:['/qa-1.png','/qa-2.png'],specifications:[{label:'Modelo',value:'QA'}],hotspots:null})
   await assertPair(product,'qa-a','UGREEN'); assert.equal(product.price,0); assert.equal(product.stock,0)
-  assert.deepEqual((await request('products/'+product.slug)).data,product)
+  const publicProduct = (await request('products/'+product.slug)).data
+  assert.equal('cost' in publicProduct, false)
+  assert.deepEqual(publicProduct, publicShape(product))
   assert.ok((await request('products?brand=qa-a')).data.some(p=>p.id===product.id))
 })
 test('creation accepts explicit/hidden IDs, no brand and nullable optional data', async () => {
@@ -100,7 +103,7 @@ test('patch changes and clears both brand columns, preserving other fields and D
   const original = await create({brandId:'qa-a',images:['/qa-old.png']})
   const changed = await patch('products/'+original.id,{brand:'QA Segunda'}); assert.equal(changed.status,200); await assertPair(changed.data,'qa-b','QA Segunda')
   assert.equal(changed.data.price,original.price); assert.deepEqual(changed.data.images,original.images)
-  assert.deepEqual((await request('products/'+original.slug)).data,changed.data)
+  assert.deepEqual((await request('products/'+original.slug)).data, publicShape(changed.data))
   assert.ok(!(await request('products?brand=qa-a')).data.some(p=>p.id===original.id))
   await assertPair((await patch('products/'+original.id,{brand:''})).data,null,null)
   await assertPair((await patch('products/'+original.id,{brandId:'qa-a'})).data,'qa-a','UGREEN')
@@ -121,7 +124,7 @@ test('duplicate slug returns 409 and failed full edit leaves images, brand and p
   const first = await create({brandId:'qa-a',images:['/qa-original.png']}), second = await create()
   const duplicate = await post('products',body({slug:first.slug})); assert.equal(duplicate.status,409); assert.deepEqual(Object.keys(duplicate.data),['error'])
   assert.equal((await patch('products/'+first.id,{slug:second.slug,brandId:'qa-b',price:1,images:['/qa-replacement.png']})).status,409)
-  assert.deepEqual((await request('products/'+first.slug)).data,first)
+  assert.deepEqual((await request('products/'+first.slug)).data, publicShape(first))
   const valid = await patch('products/'+first.id,{images:[],compareAtPrice:0,featured:false}); assert.equal(valid.status,200); assert.deepEqual(valid.data.images,[]); assert.equal(valid.data.compareAtPrice,0)
 })
 test('categories/payments validate before writes and duplicates/missing records map to 409/404', async () => {
