@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { Trash2, Save, Pencil, ChevronDown, ChevronUp, Eye } from 'lucide-react'
+import { Trash2, Pencil, ChevronUp, Eye } from 'lucide-react'
 import { useWorkspacePreference, useWorkspaceScroll } from '../../hooks/useWorkspaceMemory.js'
 import { api } from '../../services/api.js'
 import { useAuth } from '../../hooks/useAuth.js'
@@ -46,81 +46,9 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
       return api.getProductBySlug(product.slug)
     }
   }
-  const [draft, setDraft] = useState({
-    price: product.price,
-    cost: product.cost ?? '',
-    compareAtPrice: product.compareAtPrice ?? '',
-    featured: product.featured,
-    bestSeller: product.bestSeller,
-    category: product.category,
-  })
-  const [saving, setSaving] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [stockOpen, setStockOpen] = useState(false)
   const [savingFull, setSavingFull] = useState(false)
-
-  // Sincroniza los campos cuando el producto cambia (guardado rápido,
-  // recarga tras un 409 o actualización desde otra pestaña).
-  useEffect(() => {
-    setDraft({
-      price: product.price,
-      cost: product.cost ?? '',
-      compareAtPrice: product.compareAtPrice ?? '',
-      featured: product.featured,
-      bestSeller: product.bestSeller,
-      category: product.category,
-    })
-  }, [product])
-
-  const dirty =
-    Number(draft.price) !== product.price ||
-    (draft.cost === '' ? null : Number(draft.cost)) !== (product.cost ?? null) ||
-    (draft.compareAtPrice === '' ? null : Number(draft.compareAtPrice)) !== product.compareAtPrice ||
-    draft.featured !== product.featured ||
-    draft.bestSeller !== product.bestSeller ||
-    draft.category !== product.category
-
-  const set = (field) => (e) => {
-    const value = e.target.type === 'checkbox' ? e.target.checked : e.target.value
-    setDraft((d) => ({ ...d, [field]: value }))
-  }
-
-  const handleSave = async () => {
-    setSaving(true)
-    try {
-      const updated = await api.admin.updateProduct(
-        product.id,
-        {
-          price: Number(draft.price),
-          cost: draft.cost === '' ? null : Number(draft.cost),
-          compareAtPrice: draft.compareAtPrice === '' ? null : Number(draft.compareAtPrice),
-          featured: draft.featured,
-          bestSeller: draft.bestSeller,
-          category: draft.category,
-        },
-        token,
-      )
-      onSaved(updated)
-      toast?.showToast(`"${product.name}" actualizado.`, 'success')
-    } catch (err) {
-      // Stock obsoleto: otro usuario (POS, inventario) cambió el saldo
-      // después de cargar la lista. Recarga los valores actuales para que
-      // la fila no quede mostrando números viejos.
-      if (err.status === 409 && err.message.includes('stock cambió')) {
-        try {
-          const fresh = await refreshProduct()
-          onSaved(fresh)
-          toast?.showToast('El stock cambió en otro lugar. Se recargaron los valores actuales: revisa y vuelve a guardar.', 'error')
-        } catch {
-          toast?.showToast(err.message, 'error')
-        }
-      } else {
-        toast?.showToast(err.message, 'error')
-      }
-    } finally {
-      setSaving(false)
-    }
-  }
 
   const handleDelete = async () => {
     if (!window.confirm(`¿Eliminar "${product.name}"? Esta acción no se puede deshacer.`)) return
@@ -166,15 +94,16 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
     }
   }
   const productStatus = stockStatus(product.stock)
-  const salePrice = draft.price === '' ? NaN : Number(draft.price)
-  const costValue = draft.cost === '' ? null : Number(draft.cost)
+  const categoryName = categories.find((category) => category.slug === product.category)?.name || product.category || '—'
+  const salePrice = Number(product.price)
+  const costValue = product.cost == null ? null : Number(product.cost)
   const profitInfo = Number.isFinite(salePrice) && salePrice >= 0 && costValue !== null && Number.isFinite(costValue) && costValue >= 0
     ? { profit: salePrice - costValue, margin: salePrice > 0 ? ((salePrice - costValue) / salePrice) * 100 : null }
     : null
 
   return (
     <>
-      <tr data-unsaved={dirty || expanded || stockOpen ? 'true' : undefined} className="border-b border-paper-line last:border-0 dark:border-night-line">
+      <tr data-unsaved={expanded || stockOpen ? 'true' : undefined} className="border-b border-paper-line last:border-0 dark:border-night-line">
         <td className="py-2.5 pr-3">
           <div className="flex items-center gap-2.5">
             <img src={product.image} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" />
@@ -190,28 +119,15 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
           </div>
         </td>
         <td className="py-2.5 pr-3">
-          <select value={draft.category} onChange={set('category')} className="input-tr h-9 py-0 text-xs">
-            {categories.map((c) => (
-              <option key={c.slug} value={c.slug}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+          <span className="block max-w-[260px] truncate text-xs text-ink dark:text-paper" title={categoryName}>{categoryName}</span>
         </td>
         <td className="py-2.5 pr-3">
-          <input type="number" step="0.01" value={draft.price} onChange={set('price')} className="input-tr h-9 w-24 py-0 text-xs" />
+          <span className="whitespace-nowrap text-xs font-semibold text-ink dark:text-paper">{formatCurrency(product.price)}</span>
         </td>
         <td className="py-2.5 pr-3">
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            value={draft.cost}
-            onChange={set('cost')}
-            placeholder="—"
-            aria-label={`Costo de compra de ${product.name}`}
-            className="input-tr h-9 w-24 py-0 text-xs"
-          />
+          <span className="whitespace-nowrap text-xs font-medium text-ink dark:text-paper">
+            {costValue === null ? '—' : formatCurrency(costValue)}
+          </span>
           {profitInfo ? (
             <p className={`mt-1 text-[11px] font-semibold ${profitInfo.profit >= 0 ? 'text-signal-green' : 'text-signal-red'}`}>
               {profitInfo.profit >= 0 ? 'Ganancia' : 'Pérdida'} {formatCurrency(profitInfo.profit)}
@@ -222,14 +138,9 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
           )}
         </td>
         <td className="py-2.5 pr-3">
-          <input
-            type="number"
-            step="0.01"
-            value={draft.compareAtPrice}
-            onChange={set('compareAtPrice')}
-            placeholder="—"
-            className="input-tr h-9 w-24 py-0 text-xs"
-          />
+          <span className="whitespace-nowrap text-xs text-ink dark:text-paper">
+            {product.compareAtPrice == null ? '—' : formatCurrency(product.compareAtPrice)}
+          </span>
         </td>
         <td className="py-2.5 pr-3">
           <div className="flex items-center gap-2">
@@ -262,29 +173,23 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
           )}
         </td>
         <td className="py-2.5 pr-3 text-center">
-          <input type="checkbox" checked={draft.featured} onChange={set('featured')} className="h-4 w-4 rounded border-paper-line text-route dark:border-night-line" />
+          <span className={`inline-flex min-w-9 justify-center rounded-full px-2 py-1 text-[10px] font-semibold ${product.featured ? 'bg-route-soft text-route dark:bg-route-softDark dark:text-blue-200' : 'bg-paper text-ink-soft dark:bg-night dark:text-paper/50'}`}>
+            {product.featured ? 'Sí' : 'No'}
+          </span>
         </td>
         <td className="py-2.5 pr-3 text-center">
-          <input type="checkbox" checked={draft.bestSeller} onChange={set('bestSeller')} className="h-4 w-4 rounded border-paper-line text-route dark:border-night-line" />
+          <span className={`inline-flex min-w-9 justify-center rounded-full px-2 py-1 text-[10px] font-semibold ${product.bestSeller ? 'bg-route-soft text-route dark:bg-route-softDark dark:text-blue-200' : 'bg-paper text-ink-soft dark:bg-night dark:text-paper/50'}`}>
+            {product.bestSeller ? 'Sí' : 'No'}
+          </span>
         </td>
         <td className="py-2.5">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={handleSave}
-              disabled={!dirty || saving}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-route transition-colors hover:bg-route-soft disabled:opacity-30 dark:hover:bg-route-softDark"
-              aria-label="Guardar cambios rápidos"
-              title="Guardar cambios rápidos"
-            >
-              <Save className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
               onClick={() => setExpanded((value) => { const next = !value; if (next) setStockOpen(false); return next })}
               className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-ink/5 dark:text-paper/60 dark:hover:bg-paper/10"
-              aria-label={expanded ? 'Ocultar edición completa' : 'Editar todo (imágenes, descripción, tags, specs)'}
-              title="Editar todo (imágenes, descripción, tags, specs)"
+              aria-label={expanded ? 'Cerrar formulario de edición' : 'Editar producto'}
+              title={expanded ? 'Cerrar formulario de edición' : 'Editar producto'}
             >
               {expanded ? <ChevronUp className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}
             </button>
@@ -570,11 +475,10 @@ export default function AdminProducts() {
       <ProductPagination page={currentPage} pages={pages} total={filtered.length} onChange={changePage} position="inferior" />
       {filtered.length === 0 && <p className="text-sm text-ink-soft dark:text-paper/60">No hay productos que coincidan con la búsqueda o filtro de stock.</p>}
       <p className="text-xs text-ink-soft/70 dark:text-paper/40">
-        Precio, costo, "antes de", categoría, destacado y best seller: cambia el valor y presiona <Save className="inline h-3 w-3" /> para
-        guardar solo esa fila. Usa <strong>Stock / movimiento</strong> para ver el stock real, registrar entradas o salidas y consultar
-        sus últimos movimientos. Usa <Pencil className="inline h-3 w-3" /> para editar imágenes, descripción, tags y
-        especificaciones completas.
+        Usa <Pencil className="inline h-3 w-3" /> <strong>Editar producto</strong> para cambiar sus datos. Usa <strong>Stock / movimiento</strong>
+        para ver el stock real, registrar entradas o salidas y consultar sus últimos movimientos.
       </p>
     </div>
   )
 }
+
