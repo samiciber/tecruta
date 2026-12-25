@@ -76,7 +76,7 @@ Los endpoints de contenido llevan `Cache-Control: public, max-age=30`.
 ## Administración (`requireAuth` + rol `ADMIN`)
 
 - Legado: productos, categorías, métodos de pago, pedidos, usuarios, subidas.
-- Nuevo (todo con zod; slugs duplicados → **409**): `brands`, `popular-searches`, `stores` (una sola predeterminada), `site-settings/:key` (`seasonalPromo`, `homeBanners`, `cartFooterLinks`), `nav-items` (+ `PUT /nav-items/reorder`), `category-tree` (+ tiles), `POST /products/assign` (asignación masiva), `GET /dashboard`.
+- Nuevo (todo con zod; slugs duplicados → **409**): `brands`, `popular-searches`, `stores` (una sola predeterminada), `site-settings/:key` (`seasonalPromo`, `homeBanners`, `cartFooterLinks`), `nav-items` (+ `PUT /nav-items/reorder`), `category-tree` (+ tiles), `GET /dashboard`.
 
 ## Pedidos y comprobantes (Lote 3)
 

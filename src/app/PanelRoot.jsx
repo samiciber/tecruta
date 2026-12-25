@@ -23,7 +23,6 @@ const pages = {
   tiendas: lazy(() => import('../pages/admin/AdminStores.jsx')),
   ajustes: lazy(() => import('../pages/admin/AdminSiteSettings.jsx')),
   categorias: lazy(() => import('../pages/admin/AdminCategoryTree.jsx')),
-  asignar: lazy(() => import('../pages/admin/AdminAssignProducts.jsx')),
   circulos: lazy(() => import('../pages/admin/AdminHomeCircles.jsx')),
   'home-layout': lazy(() => import('../pages/admin/AdminHomeLayout.jsx')),
   footer: lazy(() => import('../pages/admin/AdminFooter.jsx')),
@@ -52,6 +51,7 @@ export default function PanelRoot() {
     <Route path="/" element={<PanelGate><AdminLayout /></PanelGate>}>
       <Route index element={<Dashboard />} />
       <Route path="auditoria" element={<StaffAudit />} />
+      <Route path="asignar" element={<Navigate to="/productos" replace />} />
       {Object.entries(pages).map(([path, Page]) => <Route key={path} path={path} element={<Page />} />)}
       <Route path="*" element={<div className="p-6"><h1 className="text-2xl font-bold">Sección no encontrada</h1><a className="text-route underline" href="/">Volver al panel</a></div>} />
     </Route>

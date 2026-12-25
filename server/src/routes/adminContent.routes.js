@@ -26,7 +26,6 @@ import {
   categoryNodeUpdateSchema,
   tileCreateSchema,
   tileUpdateSchema,
-  assignProductsSchema,
   NAV_MENU_KEYS,
   normalizeHomeBanners,
 } from '../lib/navSchemas.js'
@@ -127,7 +126,7 @@ adminContentRouter.delete(
   asyncHandler(async (req, res) => {
     const count = await prisma.product.count({ where: { brandId: req.params.id } })
     if (count > 0) {
-      throw httpError(409, `No se puede eliminar: la marca tiene ${count} producto(s) asignado(s). Reasígnalos o ocúltala.`)
+      throw httpError(409, `No se puede eliminar: la marca tiene ${count} producto(s). Cambia su marca desde Productos antes de eliminarla.`)
     }
     await guard(() => prisma.brand.delete({ where: { id: req.params.id } }))
     res.status(204).end()
@@ -490,7 +489,7 @@ adminContentRouter.delete(
       prisma.product.count({ where: { categoryId: req.params.id } }),
     ])
     if (children > 0) throw httpError(409, `No se puede eliminar: tiene ${children} subcategoría(s).`)
-    if (products > 0) throw httpError(409, `No se puede eliminar: tiene ${products} producto(s) asignado(s). Reasígnalos primero.`)
+    if (products > 0) throw httpError(409, `No se puede eliminar: tiene ${products} producto(s). Cambia su categoría desde Productos antes de eliminarla.`)
     await guard(() => prisma.category.delete({ where: { id: req.params.id } }))
     res.status(204).end()
   }),
@@ -541,34 +540,6 @@ adminContentRouter.delete(
   asyncHandler(async (req, res) => {
     await guard(() => prisma.categoryTile.delete({ where: { id: req.params.tileId } }))
     res.status(204).end()
-  }),
-)
-
-// =======================================================================
-// Asignación (masiva) de productos a categoría y/o marca
-// POST /api/admin/products/assign { productIds, categoryId?, brandId? }
-// =======================================================================
-
-adminContentRouter.post(
-  '/products/assign',
-  validate(assignProductsSchema),
-  asyncHandler(async (req, res) => {
-    const { productIds, categoryId, brandId } = req.body
-    const data = {}
-    if (categoryId !== undefined) {
-      const c = await prisma.category.findUnique({ where: { id: categoryId } })
-      if (!c) throw httpError(400, 'La categoría no existe.')
-      data.categoryId = categoryId
-    }
-    if (brandId !== undefined) {
-      if (brandId !== null) {
-        const b = await prisma.brand.findUnique({ where: { id: brandId } })
-        if (!b) throw httpError(400, 'La marca no existe.')
-      }
-      data.brandId = brandId
-    }
-    const result = await prisma.product.updateMany({ where: { id: { in: productIds } }, data })
-    res.json({ updated: result.count, requested: productIds.length })
   }),
 )
 

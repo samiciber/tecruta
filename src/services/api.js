@@ -314,6 +314,5 @@ export const api = {
       request(`/api/admin/category-tiles/${encodeURIComponent(tileId)}`, { method: 'PATCH', body: payload, token }),
     deleteCategoryTile: (tileId, token) =>
       request(`/api/admin/category-tiles/${encodeURIComponent(tileId)}`, { method: 'DELETE', token }),
-    assignProducts: (payload, token) => request('/api/admin/products/assign', { method: 'POST', body: payload, token }),
   },
 }
