@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useRef, useState } from 'react'
-import { Plus, X, Upload, Loader2 } from 'lucide-react'
+import { Plus, Pencil, X, Upload, Loader2, Package, Hash, Image as ImageIcon, FileText, Tag, List, Box, Check } from 'lucide-react'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { useAuth } from '../../hooks/useAuth.js'
 import { api } from '../../services/api.js'
@@ -19,6 +19,25 @@ function FormField({ label, required = false, help, className = '', children }) 
       {children}
       {help && <span className="text-[11px] font-normal leading-4 text-ink-soft dark:text-paper/50">{help}</span>}
     </label>
+  )
+}
+
+function FormSectionHeading({ icon: Icon, title, description, required = false }) {
+  return (
+    <div className="mb-4 flex items-start gap-3">
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${required ? 'bg-route text-white' : 'bg-route-soft text-route dark:bg-route-softDark dark:text-blue-200'}`}>
+        <Icon className="h-4 w-4" aria-hidden="true" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-display text-base font-bold text-ink dark:text-paper">{title}</h3>
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${required ? 'bg-route/10 text-route dark:bg-route-softDark dark:text-blue-200' : 'bg-slate-100 text-ink-soft dark:bg-night dark:text-paper/60'}`}>
+            {required ? 'Necesario' : 'Opcional'}
+          </span>
+        </div>
+        {description && <p className="mt-1 text-xs leading-5 text-ink-soft dark:text-paper/60">{description}</p>}
+      </div>
+    </div>
   )
 }
 
@@ -299,49 +318,40 @@ export default function ProductForm({ categories, initialValues, submitting, onS
   return (
     <form
       onSubmit={handleSubmit}
-      className={`flex flex-col gap-5 rounded-xl2 border bg-white p-4 dark:bg-night-surface sm:p-5 ${
+      className={`product-editor-form flex flex-col gap-5 rounded-2xl border bg-white p-4 shadow-card dark:bg-night-surface dark:shadow-card-dark sm:p-5 ${
         isCreate
-          ? 'border-route/60 shadow-lg shadow-route/10 dark:border-route/70'
+          ? 'border-route/50 dark:border-route/60'
           : 'border-paper-line dark:border-night-line'
       }`}
     >
       <div
-        className={`relative flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-xl border p-4 ${
-          isCreate
-            ? 'border-route/30 bg-gradient-to-r from-route-soft via-route-soft/50 to-paper dark:from-route-softDark dark:via-route-softDark/60 dark:to-night'
-            : 'border-paper-line bg-paper dark:border-night-line dark:bg-night'
-        }`}
+        className="relative flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-xl2 border border-route/25 bg-gradient-to-r from-route-soft/70 via-white to-white p-4 dark:from-route-softDark/50 dark:via-night dark:to-night"
       >
-        {isCreate && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 bg-route" />}
-        <div className={`flex min-w-0 items-center gap-3 ${isCreate ? 'pl-2' : ''}`}>
-          {isCreate && (
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-route text-white shadow-sm">
-              <Plus className="h-5 w-5" aria-hidden="true" />
-            </span>
-          )}
+        <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 bg-route" />
+        <div className="flex min-w-0 items-center gap-3 pl-2">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-route text-white shadow-sm">
+            {isCreate ? <Plus className="h-5 w-5" aria-hidden="true" /> : <Pencil className="h-4 w-4" aria-hidden="true" />}
+          </span>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-route dark:text-blue-200">
-              {isCreate ? 'Catálogo · alta de producto' : 'Catálogo · edición'}
+              {isCreate ? 'Catálogo · alta de producto' : 'Catálogo · edición de producto'}
             </p>
             <h2 className="mt-0.5 font-display text-lg font-bold text-ink dark:text-paper">
               {isCreate ? 'Nuevo producto' : 'Editar producto'}
             </h2>
             <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">
-              Completa primero lo marcado con <span className="font-semibold text-signal-red">*</span>. Los demás campos son opcionales y puedes ajustarlos después.
+              Los campos con <span className="font-semibold text-signal-red">*</span> son necesarios. Puedes completar los detalles opcionales después.
             </p>
           </div>
         </div>
-        <span className="rounded-full bg-white/80 px-3 py-1 text-xs font-semibold text-route dark:bg-night-surface/80 dark:text-blue-200">
-          {isCreate ? 'Formulario nuevo' : 'Edición'}
+        <span className="rounded-full border border-route/20 bg-white/80 px-3 py-1 text-xs font-semibold text-route dark:bg-night-surface/80 dark:text-blue-200">
+          {isCreate ? 'Nuevo' : 'Editando'}
         </span>
       </div>
 
       {/* Datos principales */}
-      <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
-        <div className="mb-3">
-          <h3 className="font-display text-base font-bold text-ink dark:text-paper">Datos principales</h3>
-          <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">Nombre, categoría, precio de venta y costo de compra son obligatorios. La ganancia se calcula sola.</p>
-        </div>
+      <section id="product-main" className="rounded-xl2 border border-route/30 bg-gradient-to-br from-route-soft/40 via-white to-white p-4 shadow-sm dark:from-route-softDark/30 dark:via-night-surface dark:to-night-surface sm:p-5">
+        <FormSectionHeading icon={Package} title="Datos principales" description="Nombre, categoría, precio de venta y costo de compra son obligatorios. La ganancia se calcula sola." required />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <FormField label="Nombre del producto" required className="sm:col-span-2">
             <input className="input-tr" placeholder="Ej: Cable USB-C 240W" value={form.name} onChange={set('name')} maxLength={200} autoFocus={isCreate} />
@@ -405,11 +415,8 @@ export default function ProductForm({ categories, initialValues, submitting, onS
       </section>
 
       {/* Códigos e identificación */}
-      <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
-        <div className="mb-3">
-          <h3 className="font-display text-base font-bold text-ink dark:text-paper">Códigos e identificación</h3>
-          <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">Opcionales. Sirven para buscar, escanear o identificar el producto.</p>
-        </div>
+      <section id="product-identification" className="rounded-xl2 border border-paper-line bg-paper/70 p-4 dark:border-night-line dark:bg-night/35 sm:p-5">
+        <FormSectionHeading icon={Hash} title="Códigos e identificación" description="Sirven para encontrar, escanear o identificar el producto." />
         <div className="grid gap-4 sm:grid-cols-3">
           <FormField label="SKU interno" help="Si lo dejas vacío se genera automáticamente.">
             <input className="input-tr font-mono" placeholder="Ej: TR-0001" value={form.sku} onChange={set('sku')} maxLength={40} />
@@ -431,9 +438,8 @@ export default function ProductForm({ categories, initialValues, submitting, onS
       </section>
 
       {/* Imágenes */}
-      <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
-        <h3 className="font-display text-base font-bold text-ink dark:text-paper">Imágenes</h3>
-        <p className="mb-3 mt-1 text-xs text-ink-soft dark:text-paper/60">La imagen principal se muestra en el catálogo; las adicionales forman la galería.</p>
+      <section id="product-images" className="rounded-xl2 border border-paper-line bg-paper/70 p-4 dark:border-night-line dark:bg-night/35 sm:p-5">
+        <FormSectionHeading icon={ImageIcon} title="Imágenes" description="La principal aparece en el catálogo; las adicionales forman la galería." />
         <p className="mb-1 text-xs font-semibold text-ink-soft dark:text-paper/70">Imagen principal (opcional)</p>
         <div className="mb-4 flex items-center gap-2">
           <input
@@ -504,8 +510,8 @@ export default function ProductForm({ categories, initialValues, submitting, onS
       </section>
 
       {/* Descripciones */}
-      <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
-        <h3 className="mb-3 font-display text-base font-bold text-ink dark:text-paper">Descripción</h3>
+      <section id="product-description" className="rounded-xl2 border border-paper-line bg-paper/70 p-4 dark:border-night-line dark:bg-night/35 sm:p-5">
+        <FormSectionHeading icon={FileText} title="Descripción" description="Resume el producto y agrega los detalles que ayudarán al cliente a elegirlo." />
         <div className="grid gap-4">
           <FormField label="Descripción corta" help="Se muestra en tarjetas y resultados de búsqueda.">
             <input
@@ -527,9 +533,8 @@ export default function ProductForm({ categories, initialValues, submitting, onS
       </section>
 
       {/* Tags */}
-      <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
-        <h3 className="font-display text-base font-bold text-ink dark:text-paper">Etiquetas</h3>
-        <p className="mb-3 mt-1 text-xs text-ink-soft dark:text-paper/60">Ayudan a buscar el producto. Escribe una y pulsa Enter o Agregar.</p>
+      <section id="product-tags" className="rounded-xl2 border border-paper-line bg-paper/70 p-4 dark:border-night-line dark:bg-night/35 sm:p-5">
+        <FormSectionHeading icon={Tag} title="Etiquetas" description="Ayudan a que el producto aparezca en las búsquedas." />
         {form.tags.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-1.5">
             {form.tags.map((tag) => (
@@ -561,12 +566,8 @@ export default function ProductForm({ categories, initialValues, submitting, onS
       </section>
 
       {/* Especificaciones */}
-      <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
-        <h3 className="font-display text-base font-bold text-ink dark:text-paper">Especificaciones</h3>
-        <p className="mb-2 mt-1 text-xs text-ink-soft dark:text-paper/50">
-          Cada fila es un par etiqueta / valor (ej: "Modelo" → "EC602"). "Modelo" y "Código" ya están agregados abajo — solo
-          completa el valor o bórralos si no aplican.
-        </p>
+      <section id="product-specifications" className="rounded-xl2 border border-paper-line bg-paper/70 p-4 dark:border-night-line dark:bg-night/35 sm:p-5">
+        <FormSectionHeading icon={List} title="Especificaciones" description="Completa pares de etiqueta y valor. Puedes quitar los que no apliquen." />
         <div className="flex flex-col gap-2">
           {form.specifications.map((spec, i) => (
             <div key={i} className="flex items-center gap-2">
@@ -606,9 +607,13 @@ export default function ProductForm({ categories, initialValues, submitting, onS
         </div>
       </section>
 
-      <details className="rounded-xl2 border border-paper-line p-4 dark:border-night-line" open={show3D} onToggle={(e) => setShow3D(e.currentTarget.open)}>
-        <summary className="cursor-pointer font-display text-base font-bold text-ink dark:text-paper">Visor 3D (opcional)</summary>
-        <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">Actívalo si quieres mostrar un modelo .glb/.gltf. Si está apagado, la ficha usa la galería de imágenes normal.</p>
+      <details id="product-3d" className="rounded-xl2 border border-paper-line bg-paper/70 p-4 dark:border-night-line dark:bg-night/35 sm:p-5" open={show3D} onToggle={(e) => setShow3D(e.currentTarget.open)}>
+        <summary className="flex cursor-pointer list-none items-center gap-3 font-display text-base font-bold text-ink marker:hidden dark:text-paper">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-route-soft text-route dark:bg-route-softDark dark:text-blue-200"><Box className="h-4 w-4" aria-hidden="true" /></span>
+          <span className="flex-1">Visor 3D</span>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-ink-soft dark:bg-night dark:text-paper/60">Opcional</span>
+        </summary>
+        <p className="mt-3 text-xs leading-5 text-ink-soft dark:text-paper/60">Actívalo si quieres mostrar un modelo .glb/.gltf. Si está apagado, la ficha usa la galería de imágenes normal.</p>
         <div className="mt-3 flex flex-col gap-3">
         <label className="flex items-center gap-2 self-start text-sm text-ink dark:text-paper">
           <input
@@ -694,18 +699,17 @@ export default function ProductForm({ categories, initialValues, submitting, onS
         </div>
       </details>
 
-      <div className="flex flex-wrap items-center gap-4 border-t border-paper-line pt-4 dark:border-night-line">
-        <button type="submit" disabled={submitting || uploadingKey !== null} className="btn-primary">
-          {submitting ? 'Guardando…' : submitLabel}
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="text-sm font-medium text-ink-soft hover:text-ink dark:text-paper/60 dark:hover:text-paper"
-        >
-          Cancelar
-        </button>
-        <span className="text-xs text-ink-soft dark:text-paper/50">* Campos obligatorios</span>
+      <div className="sticky bottom-0 z-20 -mx-4 -mb-4 mt-1 flex flex-col gap-3 rounded-b-2xl border-t border-paper-line bg-white/95 px-4 py-3 backdrop-blur sm:flex-row sm:items-center sm:justify-between dark:border-night-line dark:bg-night-surface/95 sm:-mx-5 sm:-mb-5 sm:px-5">
+        <p className="text-xs text-ink-soft dark:text-paper/60"><span className="font-semibold text-signal-red">*</span> Campos necesarios</p>
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+          <button type="button" onClick={onCancel} disabled={submitting || uploadingKey !== null} className="btn-secondary min-h-10 justify-center disabled:opacity-50">
+            Cancelar
+          </button>
+          <button type="submit" disabled={submitting || uploadingKey !== null} className="btn-primary inline-flex min-h-10 min-w-40 items-center justify-center gap-2 disabled:cursor-wait disabled:opacity-60">
+            {submitting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}
+            {submitting ? 'Guardando…' : submitLabel}
+          </button>
+        </div>
       </div>
     </form>
   )
