@@ -11,7 +11,6 @@ export const panelGroups = [
     ['/productos', 'Productos', 'Crear productos y editar nombres, precios y contenido.'],
     ['/categorias', 'Categorías', 'Organizar las familias de productos.'],
     ['/marcas', 'Marcas', 'Administrar las marcas del catálogo.'],
-    ['/asignar', 'Asignación de productos', 'Asignar categorías y marcas en bloque.'],
   ] },
   { id: 'diseno', title: 'Diseño de la tienda', description: 'Cambios en la web pública, separados de la operación diaria.', items: [
     ['/home-layout', 'Portada y distribución', 'Organizar las secciones de la página de inicio.'],

@@ -235,13 +235,8 @@ export default function ProductForm({ categories, initialValues, submitting, onS
   const handleSubmit = (e) => {
     e.preventDefault()
 
-    if ((!isCreate && !form.slug.trim()) || !form.name.trim() || (isCreate && !form.category) || form.price === '' || form.cost === '') {
-      toast?.showToast(
-        isCreate
-          ? 'Completa nombre, categoría, precio de venta y costo de compra.'
-          : 'Completa nombre, precio de venta y costo de compra.',
-        'error',
-      )
+    if ((!isCreate && !form.slug.trim()) || !form.name.trim() || !form.category || form.price === '' || form.cost === '') {
+      toast?.showToast('Completa nombre, categoría, precio de venta y costo de compra.', 'error')
       return
     }
     if (!Number.isFinite(Number(form.price)) || Number(form.price) < 0) {
@@ -276,7 +271,7 @@ export default function ProductForm({ categories, initialValues, submitting, onS
       // Al crear, el slug se genera solo en el servidor a partir del nombre.
       ...(!isCreate ? { slug: form.slug.trim() } : {}),
       name: form.name.trim(),
-      ...(isCreate ? { category: form.category } : {}),
+      category: form.category,
       sku: form.sku.trim() || null,
       barcode: form.barcode.trim() || null,
       brand: form.brand.trim() || null,
@@ -345,35 +340,23 @@ export default function ProductForm({ categories, initialValues, submitting, onS
       <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
         <div className="mb-3">
           <h3 className="font-display text-base font-bold text-ink dark:text-paper">Datos principales</h3>
-          <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">
-            {isCreate
-              ? 'Nombre, categoría, precio de venta y costo de compra son obligatorios. La ganancia se calcula sola.'
-              : 'La categoría se administra desde Asignar productos. La ganancia se calcula sola.'}
-          </p>
+          <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">Nombre, categoría, precio de venta y costo de compra son obligatorios. La ganancia se calcula sola.</p>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <FormField label="Nombre del producto" required className="sm:col-span-2">
             <input className="input-tr" placeholder="Ej: Cable USB-C 240W" value={form.name} onChange={set('name')} maxLength={200} autoFocus={isCreate} />
           </FormField>
-          {isCreate ? (
-            <FormField label="Categoría" required>
-              <select className="input-tr" value={form.category} onChange={set('category')}>
-                {!categories.length && <option value="">Sin categorías</option>}
-                {categories.map((c) => (
-                  <option key={c.slug} value={c.slug}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </FormField>
-          ) : (
-            <div className="flex min-w-0 flex-col gap-1.5 text-sm">
-              <span className="text-xs font-semibold text-ink-soft dark:text-paper/70">Categoría</span>
-              <span className="flex min-h-[42px] items-center text-sm font-medium text-ink-soft dark:text-paper/60">
-                {categoryName}
-              </span>
-            </div>
-          )}
+          <FormField label="Categoría" required>
+            <select className="input-tr" value={form.category} onChange={set('category')} required>
+              {!categories.length && <option value="">Sin categorías</option>}
+              {form.category && !categories.some((category) => category.slug === form.category) && (
+                <option value={form.category}>{categoryName}</option>
+              )}
+              {categories.map((c) => (
+                <option key={c.slug} value={c.slug}>{c.name}</option>
+              ))}
+            </select>
+          </FormField>
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(5.5rem,7rem)] gap-3 sm:col-span-2">
             <FormField label="Precio de venta (S/)" required help="Precio que verá el cliente en la tienda y en Vender.">
               <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.price} onChange={set('price')} required />

@@ -56,7 +56,7 @@ export default function AdminDashboard() {
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-signal-amber" aria-hidden="true" />
               <p>
                 {data.catalog.inLegacyCategories} producto(s) siguen en categorías heredadas y {data.catalog.withoutBrand} no tienen marca.{' '}
-                <Link to="/asignar" className="font-medium text-route underline">Asignarlos en bloque</Link>
+                <Link to="/productos" className="font-medium text-route underline">Puedes cambiar la categoría o marca al editar cada producto.</Link>
               </p>
             </div>
           )}

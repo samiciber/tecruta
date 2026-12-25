@@ -322,17 +322,6 @@ export const tileCreateSchema = z.object({
 })
 export const tileUpdateSchema = tileCreateSchema.partial()
 
-// ---- Asignación (masiva) de productos a categoría y/o marca ----
-export const assignProductsSchema = z
-  .object({
-    productIds: z.array(z.string()).min(1, 'Selecciona al menos un producto.').max(1000),
-    categoryId: z.string().optional(),
-    brandId: z.string().nullable().optional(),
-  })
-  .refine((v) => v.categoryId !== undefined || v.brandId !== undefined, {
-    error: 'Indica categoryId y/o brandId.',
-  })
-
 // ---- Elementos guardados ----
 export const savedItemSchema = z.object({
   productId: z.string({ error: 'productId es obligatorio.' }).min(1, 'productId es obligatorio.'),
