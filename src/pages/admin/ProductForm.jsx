@@ -126,9 +126,10 @@ export default function ProductForm({ categories, initialValues, submitting, onS
   const setChecked = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.checked }))
   const salePrice = form.price === '' ? NaN : Number(form.price)
   const purchaseCost = form.cost === '' ? null : Number(form.cost)
-  const hasProfit = Number.isFinite(salePrice) && salePrice >= 0 && purchaseCost !== null && Number.isFinite(purchaseCost) && purchaseCost >= 0
-  const unitProfit = hasProfit ? salePrice - purchaseCost : null
-  const profitMargin = hasProfit && salePrice > 0 ? (unitProfit / salePrice) * 100 : null
+  const unitProfit =
+    Number.isFinite(salePrice) && salePrice >= 0 && purchaseCost !== null && Number.isFinite(purchaseCost) && purchaseCost >= 0
+      ? salePrice - purchaseCost
+      : null
 
   // Imágenes
   const setImageAt = (i, value) => setForm((f) => ({ ...f, images: f.images.map((img, idx) => (idx === i ? value : img)) }))
@@ -233,15 +234,15 @@ export default function ProductForm({ categories, initialValues, submitting, onS
   const handleSubmit = (e) => {
     e.preventDefault()
 
-    if ((!isCreate && !form.slug.trim()) || !form.name.trim() || !form.category || form.price === '') {
-      toast?.showToast('Completa al menos nombre, categoría y precio.', 'error')
+    if ((!isCreate && !form.slug.trim()) || !form.name.trim() || !form.category || form.price === '' || form.cost === '') {
+      toast?.showToast('Completa nombre, categoría, precio de venta y costo de compra.', 'error')
       return
     }
     if (!Number.isFinite(Number(form.price)) || Number(form.price) < 0) {
       toast?.showToast('Ingresa un precio de venta válido (0 o mayor).', 'error')
       return
     }
-    if (form.cost !== '' && (!Number.isFinite(Number(form.cost)) || Number(form.cost) < 0)) {
+    if (!Number.isFinite(Number(form.cost)) || Number(form.cost) < 0) {
       toast?.showToast('Ingresa un costo de compra válido (0 o mayor).', 'error')
       return
     }
@@ -274,7 +275,7 @@ export default function ProductForm({ categories, initialValues, submitting, onS
       barcode: form.barcode.trim() || null,
       brand: form.brand.trim() || null,
       price: Number(form.price),
-      cost: form.cost === '' ? null : Number(form.cost),
+      cost: Number(form.cost),
       compareAtPrice: form.compareAtPrice === '' ? null : Number(form.compareAtPrice),
       ...(!initialValues ? { stock: Number(form.stock || 0) }
         : Number(form.stock) !== Number(initialValues.stock) ? { stock: Number(form.stock), expectedStock: Number(initialValues.stock) } : {}),
@@ -295,16 +296,42 @@ export default function ProductForm({ categories, initialValues, submitting, onS
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5 rounded-xl2 border border-paper-line bg-white p-4 dark:border-night-line dark:bg-night-surface sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-paper-line bg-paper p-4 dark:border-night-line dark:bg-night">
-        <div>
-          <p className="font-display text-base font-bold text-ink dark:text-paper">{isCreate ? 'Nuevo producto' : 'Editar producto'}</p>
-          <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">
-            Completa primero lo marcado con <span className="font-semibold text-signal-red">*</span>. Los demás campos son opcionales y puedes ajustarlos después.
-          </p>
+    <form
+      onSubmit={handleSubmit}
+      className={`flex flex-col gap-5 rounded-xl2 border bg-white p-4 dark:bg-night-surface sm:p-5 ${
+        isCreate
+          ? 'border-route/60 shadow-lg shadow-route/10 dark:border-route/70'
+          : 'border-paper-line dark:border-night-line'
+      }`}
+    >
+      <div
+        className={`relative flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-xl border p-4 ${
+          isCreate
+            ? 'border-route/30 bg-gradient-to-r from-route-soft via-route-soft/50 to-paper dark:from-route-softDark dark:via-route-softDark/60 dark:to-night'
+            : 'border-paper-line bg-paper dark:border-night-line dark:bg-night'
+        }`}
+      >
+        {isCreate && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 bg-route" />}
+        <div className={`flex min-w-0 items-center gap-3 ${isCreate ? 'pl-2' : ''}`}>
+          {isCreate && (
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-route text-white shadow-sm">
+              <Plus className="h-5 w-5" aria-hidden="true" />
+            </span>
+          )}
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-route dark:text-blue-200">
+              {isCreate ? 'Catálogo · alta de producto' : 'Catálogo · edición'}
+            </p>
+            <h2 className="mt-0.5 font-display text-lg font-bold text-ink dark:text-paper">
+              {isCreate ? 'Nuevo producto' : 'Editar producto'}
+            </h2>
+            <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">
+              Completa primero lo marcado con <span className="font-semibold text-signal-red">*</span>. Los demás campos son opcionales y puedes ajustarlos después.
+            </p>
+          </div>
         </div>
-        <span className="rounded-full bg-route-soft px-3 py-1 text-xs font-semibold text-route dark:bg-route-softDark dark:text-blue-200">
-          {isCreate ? 'Alta rápida' : 'Edición'}
+        <span className="rounded-full bg-white/80 px-3 py-1 text-xs font-semibold text-route dark:bg-night-surface/80 dark:text-blue-200">
+          {isCreate ? 'Formulario nuevo' : 'Edición'}
         </span>
       </div>
 
@@ -312,7 +339,7 @@ export default function ProductForm({ categories, initialValues, submitting, onS
       <section className="rounded-xl2 border border-paper-line p-4 dark:border-night-line">
         <div className="mb-3">
           <h3 className="font-display text-base font-bold text-ink dark:text-paper">Datos principales</h3>
-          <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">Nombre, categoría, precio, costo y stock: con esto el producto ya se puede crear.</p>
+          <p className="mt-1 text-xs text-ink-soft dark:text-paper/60">Nombre, categoría, precio de venta y costo de compra son obligatorios. La ganancia se calcula sola.</p>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <FormField label="Nombre del producto" required className="sm:col-span-2">
@@ -328,30 +355,34 @@ export default function ProductForm({ categories, initialValues, submitting, onS
               ))}
             </select>
           </FormField>
-          <FormField label="Precio de venta (S/)" required help="Precio que verá el cliente en la tienda y en Vender.">
-            <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.price} onChange={set('price')} />
-          </FormField>
-          <FormField label="Costo de compra (S/)" help="Opcional. Se usa solo en el panel para calcular la ganancia.">
-            <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.cost} onChange={set('cost')} />
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(5.5rem,7rem)] gap-3 sm:col-span-2">
+            <FormField label="Precio de venta (S/)" required help="Precio que verá el cliente en la tienda y en Vender.">
+              <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.price} onChange={set('price')} required />
+            </FormField>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <span className="text-xs font-semibold text-ink-soft dark:text-paper/70">
+                {unitProfit !== null && unitProfit < 0 ? 'Pérdida' : 'Ganancia'}
+              </span>
+              <output
+                className={`flex min-h-[42px] min-w-0 items-center rounded-lg border px-2.5 py-1.5 ${
+                  unitProfit === null
+                    ? 'border-paper-line bg-paper text-ink-soft dark:border-night-line dark:bg-night dark:text-paper/50'
+                    : unitProfit >= 0
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100'
+                      : 'border-red-200 bg-red-50 text-red-950 dark:border-red-900 dark:bg-red-950/40 dark:text-red-100'
+                }`}
+                aria-label={unitProfit === null ? 'Ganancia por unidad pendiente' : `${unitProfit >= 0 ? 'Ganancia' : 'Pérdida'} por unidad: ${formatCurrency(unitProfit)}`}
+              >
+                <span className="truncate text-sm font-bold leading-5">{unitProfit === null ? '—' : formatCurrency(unitProfit)}</span>
+              </output>
+            </div>
+          </div>
+          <FormField label="Costo de compra (S/)" required help="Obligatorio. Se usa para calcular la ganancia.">
+            <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.cost} onChange={set('cost')} required />
           </FormField>
           <FormField label="Antes de (S/)" help="Opcional. Precio tachado si está en oferta.">
             <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.compareAtPrice} onChange={set('compareAtPrice')} />
           </FormField>
-          {hasProfit && (
-            <div className={`sm:col-span-3 rounded-xl border p-3 ${unitProfit >= 0 ? 'border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100' : 'border-red-200 bg-red-50 text-red-950 dark:border-red-900 dark:bg-red-950/40 dark:text-red-100'}`}>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold opacity-70">{unitProfit >= 0 ? 'Ganancia por unidad' : 'Pérdida por unidad'}</p>
-                  <p className="text-2xl font-bold">{formatCurrency(unitProfit)}</p>
-                </div>
-                <div className="text-right text-xs leading-5">
-                  <p><span className="opacity-70">Precio venta:</span> <strong>{formatCurrency(salePrice)}</strong></p>
-                  <p><span className="opacity-70">Costo:</span> <strong>{formatCurrency(purchaseCost)}</strong></p>
-                  <p><span className="opacity-70">Margen:</span> <strong>{profitMargin != null ? `${profitMargin.toFixed(1)}%` : '—'}</strong></p>
-                </div>
-              </div>
-            </div>
-          )}
           <FormField label={isCreate ? 'Stock inicial' : 'Existencias'} help={isCreate ? 'Cantidad disponible al crear el producto.' : 'Cambia el stock solo si necesitas corregirlo.'}>
             <input type="number" min="0" step="1" inputMode="numeric" className="input-tr" placeholder="0" value={form.stock} onChange={set('stock')} />
           </FormField>
@@ -677,3 +708,4 @@ export default function ProductForm({ categories, initialValues, submitting, onS
     </form>
   )
 }
+
