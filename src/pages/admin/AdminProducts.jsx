@@ -35,7 +35,7 @@ function ProductPagination({ page, pages, total, onChange, position }) {
   </nav>
 }
 
-function ProductRow({ product, categories, token, onSaved, onDeleted, lastMovement, recentOut }) {
+function ProductRow({ product, categories, brands, token, onSaved, onDeleted, lastMovement, recentOut }) {
   const toast = useContext(ToastContext)
   // Compatibilidad con una API aún sin /api/admin/products/:id: si falla,
   // se usa el detalle público (sin costo) para no romper la recarga.
@@ -219,6 +219,7 @@ function ProductRow({ product, categories, token, onSaved, onDeleted, lastMoveme
           <td colSpan={9} className="bg-paper px-3 py-4 dark:bg-night">
             <ProductForm
               categories={categories}
+              brands={brands}
               initialValues={productToFormValues(product)}
               submitting={savingFull}
               submitLabel="Guardar cambios"
@@ -244,6 +245,7 @@ export default function AdminProducts() {
   const toast = useContext(ToastContext)
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])
+  const [brands, setBrands] = useState([])
   const [lastMovements, setLastMovements] = useState({})
   const [recentOut, setRecentOut] = useState({})
   const [movementRefresh, setMovementRefresh] = useState(0)
@@ -276,10 +278,11 @@ export default function AdminProducts() {
         return api.getProducts()
       }
     }
-    Promise.all([loadProducts(), api.admin.getCategoryTree(token).then(withPaths)])
-      .then(([p, c]) => {
+    Promise.all([loadProducts(), api.admin.getCategoryTree(token).then(withPaths), api.admin.getBrands(token).catch(() => [])])
+      .then(([p, c, b]) => {
         setProducts(p)
         setCategories(c)
+        setBrands(b)
       })
       .catch((err) => toast?.showToast(err.message, 'error'))
       .finally(() => setLoading(false))
@@ -430,6 +433,7 @@ export default function AdminProducts() {
       {showCreate && (
         <ProductForm
           categories={categories}
+          brands={brands}
           submitting={creating}
           submitLabel="Crear producto"
           onCancel={() => setShowCreate(false)}
@@ -462,6 +466,7 @@ export default function AdminProducts() {
                 key={product.id}
                 product={product}
                 categories={categories}
+                brands={brands}
                 token={token}
                 onSaved={handleSaved}
                 onDeleted={handleDeleted}

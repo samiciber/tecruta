@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useRef, useState } from 'react'
+import React, { useContext, useEffect, useId, useRef, useState } from 'react'
 import { Plus, Pencil, X, Upload, Loader2, Package, Hash, Image as ImageIcon, FileText, Tag, List, Box, Check } from 'lucide-react'
 import { ToastContext } from '../../components/ui/ToastProvider.jsx'
 import { useAuth } from '../../hooks/useAuth.js'
@@ -118,9 +118,10 @@ export function productToFormValues(product) {
   }
 }
 
-export default function ProductForm({ categories, initialValues, submitting, onSubmit, onCancel, submitLabel = 'Crear producto' }) {
+export default function ProductForm({ categories, brands = [], initialValues, submitting, onSubmit, onCancel, submitLabel = 'Crear producto' }) {
   const toast = useContext(ToastContext)
   const { token } = useAuth()
+  const brandListId = useId()
   const isCreate = !initialValues
   const [form, setForm] = useState(() => initialValues ?? { ...emptyValues, category: categories[0]?.slug || '' })
   const [tagInput, setTagInput] = useState('')
@@ -396,17 +397,15 @@ export default function ProductForm({ categories, initialValues, submitting, onS
           <FormField label={isCreate ? 'Stock inicial' : 'Existencias'} help={isCreate ? 'Cantidad disponible al crear el producto.' : 'Cambia el stock solo si necesitas corregirlo.'} className="w-full sm:w-32">
             <input type="number" min="0" step="1" inputMode="numeric" className="input-tr" placeholder="0" value={form.stock} onChange={set('stock')} />
           </FormField>
-        </div>
-        <div className="mt-3 flex flex-wrap items-end gap-3">
-          <FormField label="Motivo si cambia el stock" className="w-full sm:w-96" help={isCreate ? 'Obligatorio si el stock inicial es mayor que cero.' : 'Obligatorio si cambias las existencias.'}>
+          <FormField label="Motivo si cambia el stock" className="w-full sm:w-72" help={isCreate ? 'Obligatorio si el stock inicial es mayor que cero.' : 'Obligatorio si cambias las existencias.'}>
             <input className="input-tr" placeholder="Ej: Compra de mercadería, corrección de conteo…" value={form.stockReason} onChange={set('stockReason')} maxLength={240} />
           </FormField>
-          <div className="flex flex-wrap gap-2">
-            <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm ${form.featured ? 'border-route bg-route-soft/60 dark:bg-route-softDark/40' : 'border-paper-line dark:border-night-line'}`}>
+          <div className="flex flex-wrap gap-2 pt-0 sm:pt-5">
+            <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2 text-sm ${form.featured ? 'border-route bg-route-soft/60 dark:bg-route-softDark/40' : 'border-paper-line dark:border-night-line'}`}>
               <input type="checkbox" checked={form.featured} onChange={setChecked('featured')} className="mt-0.5 h-4 w-4 rounded border-paper-line text-route dark:border-night-line" />
               <span><strong className="block text-ink dark:text-paper">Destacado</strong><small className="block text-xs text-ink-soft dark:text-paper/60">Aparece en la sección de destacados.</small></span>
             </label>
-            <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm ${form.bestSeller ? 'border-route bg-route-soft/60 dark:bg-route-softDark/40' : 'border-paper-line dark:border-night-line'}`}>
+            <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2 text-sm ${form.bestSeller ? 'border-route bg-route-soft/60 dark:bg-route-softDark/40' : 'border-paper-line dark:border-night-line'}`}>
               <input type="checkbox" checked={form.bestSeller} onChange={setChecked('bestSeller')} className="mt-0.5 h-4 w-4 rounded border-paper-line text-route dark:border-night-line" />
               <span><strong className="block text-ink dark:text-paper">Best seller</strong><small className="block text-xs text-ink-soft dark:text-paper/60">Se muestra como más vendido.</small></span>
             </label>
@@ -424,8 +423,11 @@ export default function ProductForm({ categories, initialValues, submitting, onS
           <FormField label="Código de barras" help="Se usa para escanear en Vender. Se conserva con ceros iniciales." className="w-full sm:w-80">
             <input className="input-tr font-mono" placeholder="Ej: 7501234567890" value={form.barcode} onChange={set('barcode')} maxLength={128} autoComplete="off" />
           </FormField>
-          <FormField label="Marca" help="Usa una marca creada en Admin → Marcas. Vacío quita la marca." className="w-full sm:w-64">
-            <input className="input-tr" placeholder="Ej: UGREEN" value={form.brand} onChange={set('brand')} />
+          <FormField label="Marca" help="Escribe para buscar y selecciona una marca existente. Vacío quita la marca." className="w-full sm:w-64">
+            <input list={brandListId} className="input-tr" placeholder="Buscar marca…" value={form.brand} onChange={set('brand')} autoComplete="off" />
+            <datalist id={brandListId}>
+              {brands.map((brand) => <option key={brand.id} value={brand.name} />)}
+            </datalist>
           </FormField>
         </div>
       </section>
