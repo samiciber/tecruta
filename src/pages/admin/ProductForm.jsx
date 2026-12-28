@@ -403,33 +403,14 @@ export default function ProductForm({ categories, brands = [], initialValues, su
           </FormField>
         </div>
         <div className="mt-3 flex flex-wrap items-start gap-x-3 gap-y-3">
-          <div className="grid w-full max-w-[24rem] grid-cols-[minmax(0,1fr)_5.5rem] gap-2">
-            <FormField label="Precio de venta (S/)" required help="Precio que verá el cliente en la tienda y en Vender.">
-              <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.price} onChange={set('price')} required />
-            </FormField>
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-xs font-semibold text-ink-soft dark:text-paper/70">
-                {unitProfit !== null && unitProfit < 0 ? 'Pérdida' : 'Ganancia'}
-              </span>
-              <output
-                className={`flex min-h-[42px] min-w-0 items-center rounded-lg border px-2.5 py-1.5 ${
-                  unitProfit === null
-                    ? 'border-paper-line bg-paper text-ink-soft dark:border-night-line dark:bg-night dark:text-paper/50'
-                    : unitProfit >= 0
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100'
-                      : 'border-red-200 bg-red-50 text-red-950 dark:border-red-900 dark:bg-red-950/40 dark:text-red-100'
-                }`}
-                aria-label={unitProfit === null ? 'Ganancia por unidad pendiente' : `${unitProfit >= 0 ? 'Ganancia' : 'Pérdida'} por unidad: ${formatCurrency(unitProfit)}`}
-              >
-                <span className="truncate text-sm font-bold leading-5">{unitProfit === null ? '—' : formatCurrency(unitProfit)}</span>
-              </output>
-            </div>
-          </div>
-          <FormField label="Costo de compra (S/)" required help="Obligatorio. Se usa para calcular la ganancia." className="w-full sm:w-48">
-            <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.cost} onChange={set('cost')} required />
+          <FormField label="Precio de venta (S/)" required help="Precio que verá el cliente en la tienda y en Vender." className="w-full sm:w-48">
+            <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.price} onChange={set('price')} required />
           </FormField>
           <FormField label="Antes de (S/)" help="Opcional. Precio tachado si está en oferta." className="w-full sm:w-40">
             <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.compareAtPrice} onChange={set('compareAtPrice')} />
+          </FormField>
+          <FormField label="Costo de compra (S/)" required help="Obligatorio. Se usa para calcular la ganancia." className="w-full sm:w-48">
+            <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.cost} onChange={set('cost')} required />
           </FormField>
           <FormField label={isCreate ? 'Stock inicial' : 'Existencias'} required help={isCreate ? 'Cantidad disponible al crear el producto.' : 'Cambia el stock solo si necesitas corregirlo.'} className="w-full sm:w-32">
             <input type="number" min="0" step="1" inputMode="numeric" className="input-tr" placeholder="0" value={form.stock} onChange={set('stock')} required />
@@ -446,6 +427,23 @@ export default function ProductForm({ categories, brands = [], initialValues, su
               <input type="checkbox" checked={form.bestSeller} onChange={setChecked('bestSeller')} className="mt-0.5 h-4 w-4 rounded border-paper-line text-route dark:border-night-line" />
               <span><strong className="block text-ink dark:text-paper">Best seller</strong><small className="block text-xs text-ink-soft dark:text-paper/60">Se muestra como más vendido.</small></span>
             </label>
+          </div>
+          <div className="flex w-28 shrink-0 flex-col gap-1.5 pt-0 sm:pt-5">
+            <span className="text-xs font-semibold text-ink-soft dark:text-paper/70">
+              {unitProfit !== null && unitProfit < 0 ? 'Pérdida' : 'Ganancia'}
+            </span>
+            <output
+              className={`flex min-h-[42px] min-w-0 items-center rounded-lg border px-2.5 py-1.5 ${
+                unitProfit === null
+                  ? 'border-paper-line bg-paper text-ink-soft dark:border-night-line dark:bg-night dark:text-paper/50'
+                  : unitProfit >= 0
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100'
+                    : 'border-red-200 bg-red-50 text-red-950 dark:border-red-900 dark:bg-red-950/40 dark:text-red-100'
+              }`}
+              aria-label={unitProfit === null ? 'Ganancia por unidad pendiente' : `${unitProfit >= 0 ? 'Ganancia' : 'Pérdida'} por unidad: ${formatCurrency(unitProfit)}`}
+            >
+              <span className="truncate text-sm font-bold leading-5">{unitProfit === null ? '—' : formatCurrency(unitProfit)}</span>
+            </output>
           </div>
         </div>
       </section>
