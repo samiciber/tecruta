@@ -149,6 +149,8 @@ export default function ProductForm({ categories, brands = [], initialValues, su
     Number.isFinite(salePrice) && salePrice >= 0 && purchaseCost !== null && Number.isFinite(purchaseCost) && purchaseCost >= 0
       ? salePrice - purchaseCost
       : null
+  const stockChanged = Boolean(initialValues) && Number(form.stock) !== Number(initialValues.stock)
+  const stockReasonRequired = isCreate ? Number(form.stock) > 0 : stockChanged
 
   // Imágenes
   const setImageAt = (i, value) => setForm((f) => ({ ...f, images: f.images.map((img, idx) => (idx === i ? value : img)) }))
@@ -257,6 +259,32 @@ export default function ProductForm({ categories, brands = [], initialValues, su
       toast?.showToast('Completa nombre, categoría, precio de venta y costo de compra.', 'error')
       return
     }
+    if (!form.sku.trim()) {
+      toast?.showToast('Ingresa el SKU del producto.', 'error')
+      return
+    }
+    const selectedBrand = brands.find((brand) => brand.name.trim().toLocaleLowerCase() === form.brand.trim().toLocaleLowerCase())
+    if (!selectedBrand) {
+      toast?.showToast('Escribe y selecciona una marca existente de la lista.', 'error')
+      return
+    }
+    if (!form.shortDescription.trim() || !form.description.trim()) {
+      toast?.showToast('Completa la descripción corta y la descripción completa.', 'error')
+      return
+    }
+    const tags = [...new Set([...form.tags, tagInput.trim()].map((tag) => tag.trim()).filter(Boolean))]
+    if (!tags.length) {
+      toast?.showToast('Agrega al menos una etiqueta.', 'error')
+      return
+    }
+    if (form.stock === '' || !Number.isInteger(Number(form.stock)) || Number(form.stock) < 0) {
+      toast?.showToast('Ingresa un stock válido: un número entero igual o mayor que cero.', 'error')
+      return
+    }
+    if (stockReasonRequired && !form.stockReason.trim()) {
+      toast?.showToast('Indica el motivo del cambio de stock.', 'error')
+      return
+    }
     if (!Number.isFinite(Number(form.price)) || Number(form.price) < 0) {
       toast?.showToast('Ingresa un precio de venta válido (0 o mayor).', 'error')
       return
@@ -271,9 +299,18 @@ export default function ProductForm({ categories, brands = [], initialValues, su
     }
 
     const images = form.images.map((url) => url.trim()).filter(Boolean)
-    const specifications = form.specifications
+    const enteredSpecifications = form.specifications
       .map((s) => ({ label: s.label.trim(), value: s.value.trim() }))
       .filter((s) => s.label || s.value)
+    if (enteredSpecifications.some((specification) => !specification.label || !specification.value)) {
+      toast?.showToast('Completa la etiqueta y el valor de cada especificación que agregaste.', 'error')
+      return
+    }
+    if (enteredSpecifications.length < 2) {
+      toast?.showToast('Completa al menos dos especificaciones con etiqueta y valor.', 'error')
+      return
+    }
+    const specifications = enteredSpecifications
     const hotspots = form.hotspots
       .filter((h) => h.title.trim())
       .map((h) => ({
@@ -288,23 +325,23 @@ export default function ProductForm({ categories, brands = [], initialValues, su
     onSubmit({
       name: form.name.trim(),
       category: form.category,
-      sku: form.sku.trim() || null,
+      sku: form.sku.trim(),
       barcode: form.barcode.trim() || null,
-      brand: form.brand.trim() || null,
+      brand: selectedBrand.name,
       price: Number(form.price),
       cost: Number(form.cost),
       compareAtPrice: form.compareAtPrice === '' ? null : Number(form.compareAtPrice),
-      ...(!initialValues ? { stock: Number(form.stock || 0) }
+      ...(!initialValues ? { stock: Number(form.stock) }
         : Number(form.stock) !== Number(initialValues.stock) ? { stock: Number(form.stock), expectedStock: Number(initialValues.stock) } : {}),
       stockReason: form.stockReason.trim() || null,
       featured: form.featured,
       bestSeller: form.bestSeller,
       image: form.image.trim() || images[0] || '',
       images,
-      shortDescription: form.shortDescription.trim() || undefined,
-      description: form.description.trim() || undefined,
-      tags: form.tags,
-      specifications: specifications.length ? specifications : undefined,
+      shortDescription: form.shortDescription.trim(),
+      description: form.description.trim(),
+      tags,
+      specifications,
       enable3D: form.enable3D,
       model3DUrl: form.model3DUrl.trim() || null,
       model3DPoster: form.model3DPoster.trim() || null,
@@ -348,7 +385,7 @@ export default function ProductForm({ categories, brands = [], initialValues, su
 
       {/* Datos principales */}
       <section id="product-main" className="rounded-xl2 border border-route/30 bg-gradient-to-br from-route-soft/40 via-white to-white p-3 shadow-sm dark:from-route-softDark/30 dark:via-night-surface dark:to-night-surface sm:p-4">
-        <FormSectionHeading icon={Package} title="Datos principales" description="Nombre, categoría, precio de venta y costo de compra son obligatorios. La ganancia se calcula sola." required />
+        <FormSectionHeading icon={Package} title="Datos principales" description="Completa los campos marcados con *. La ganancia se calcula sola." required />
         <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
           <FormField label="Nombre del producto" required>
             <input className="input-tr" placeholder="Ej: Cable USB-C 240W" value={form.name} onChange={set('name')} maxLength={200} autoFocus={isCreate} />
@@ -394,11 +431,11 @@ export default function ProductForm({ categories, brands = [], initialValues, su
           <FormField label="Antes de (S/)" help="Opcional. Precio tachado si está en oferta." className="w-full sm:w-40">
             <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.compareAtPrice} onChange={set('compareAtPrice')} />
           </FormField>
-          <FormField label={isCreate ? 'Stock inicial' : 'Existencias'} help={isCreate ? 'Cantidad disponible al crear el producto.' : 'Cambia el stock solo si necesitas corregirlo.'} className="w-full sm:w-32">
-            <input type="number" min="0" step="1" inputMode="numeric" className="input-tr" placeholder="0" value={form.stock} onChange={set('stock')} />
+          <FormField label={isCreate ? 'Stock inicial' : 'Existencias'} required help={isCreate ? 'Cantidad disponible al crear el producto.' : 'Cambia el stock solo si necesitas corregirlo.'} className="w-full sm:w-32">
+            <input type="number" min="0" step="1" inputMode="numeric" className="input-tr" placeholder="0" value={form.stock} onChange={set('stock')} required />
           </FormField>
-          <FormField label="Motivo si cambia el stock" className="w-full sm:w-72" help={isCreate ? 'Obligatorio si el stock inicial es mayor que cero.' : 'Obligatorio si cambias las existencias.'}>
-            <input className="input-tr" placeholder="Ej: Compra de mercadería, corrección de conteo…" value={form.stockReason} onChange={set('stockReason')} maxLength={240} />
+          <FormField label="Motivo si cambia el stock" required={stockReasonRequired} className="w-full sm:w-72" help={isCreate ? 'Obligatorio si el stock inicial es mayor que cero.' : 'Obligatorio si cambias las existencias.'}>
+            <input className="input-tr" placeholder="Ej: Compra de mercadería, corrección de conteo…" value={form.stockReason} onChange={set('stockReason')} maxLength={240} required={stockReasonRequired} />
           </FormField>
           <div className="flex flex-wrap gap-2 pt-0 sm:pt-5">
             <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2 text-sm ${form.featured ? 'border-route bg-route-soft/60 dark:bg-route-softDark/40' : 'border-paper-line dark:border-night-line'}`}>
@@ -415,16 +452,16 @@ export default function ProductForm({ categories, brands = [], initialValues, su
 
       {/* Códigos e identificación */}
       <section id="product-identification" className="rounded-xl2 border border-paper-line bg-paper/70 p-3 dark:border-night-line dark:bg-night/35 sm:p-4">
-        <FormSectionHeading icon={Hash} title="Códigos e identificación" description="Sirven para encontrar, escanear o identificar el producto." />
+        <FormSectionHeading icon={Hash} title="Códigos e identificación" description="SKU y marca son obligatorios. El código de barras es opcional." required />
         <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-          <FormField label="SKU interno" help="Si lo dejas vacío se genera automáticamente." className="w-full sm:w-56">
-            <input className="input-tr font-mono" placeholder="Ej: TR-0001" value={form.sku} onChange={set('sku')} maxLength={40} />
+          <FormField label="SKU interno" required help="Código único obligatorio para identificar el producto." className="w-full sm:w-56">
+            <input className="input-tr font-mono" placeholder="Ej: TR-0001" value={form.sku} onChange={set('sku')} maxLength={40} required />
           </FormField>
           <FormField label="Código de barras" help="Se usa para escanear en Vender. Se conserva con ceros iniciales." className="w-full sm:w-80">
             <input className="input-tr font-mono" placeholder="Ej: 7501234567890" value={form.barcode} onChange={set('barcode')} maxLength={128} autoComplete="off" />
           </FormField>
-          <FormField label="Marca" help="Escribe para buscar y selecciona una marca existente. Vacío quita la marca." className="w-full sm:w-64">
-            <input list={brandListId} className="input-tr" placeholder="Buscar marca…" value={form.brand} onChange={set('brand')} autoComplete="off" />
+          <FormField label="Marca" required help="Escribe para buscar y selecciona una marca existente." className="w-full sm:w-64">
+            <input list={brandListId} className="input-tr" placeholder="Buscar marca…" value={form.brand} onChange={set('brand')} autoComplete="off" required />
             <datalist id={brandListId}>
               {brands.map((brand) => <option key={brand.id} value={brand.name} />)}
             </datalist>
@@ -506,22 +543,24 @@ export default function ProductForm({ categories, brands = [], initialValues, su
 
       {/* Descripciones */}
       <section id="product-description" className="rounded-xl2 border border-paper-line bg-paper/70 p-3 dark:border-night-line dark:bg-night/35 sm:p-4">
-        <FormSectionHeading icon={FileText} title="Descripción" description="Resume el producto y agrega los detalles que ayudarán al cliente a elegirlo." />
+        <FormSectionHeading icon={FileText} title="Descripción" description="Completa la descripción corta y la descripción completa." required />
         <div className="grid gap-3">
-          <FormField label="Descripción corta" help="Se muestra en tarjetas y resultados de búsqueda." className="max-w-xl">
+          <FormField label="Descripción corta" required help="Se muestra en tarjetas y resultados de búsqueda." className="max-w-xl">
             <input
               className="input-tr"
               placeholder="Resumen breve del producto"
               value={form.shortDescription}
               onChange={set('shortDescription')}
+              required
             />
           </FormField>
-          <FormField label="Descripción completa" help="Puedes usar líneas con • para viñetas.">
+          <FormField label="Descripción completa" required help="Puedes usar líneas con • para viñetas.">
             <textarea
               className="input-tr min-h-[110px] resize-y py-2 text-sm leading-relaxed"
               placeholder="Detalla características, medidas, materiales…"
               value={form.description}
               onChange={set('description')}
+              required
             />
           </FormField>
         </div>
@@ -529,7 +568,7 @@ export default function ProductForm({ categories, brands = [], initialValues, su
 
       {/* Tags */}
       <section id="product-tags" className="rounded-xl2 border border-paper-line bg-paper/70 p-3 dark:border-night-line dark:bg-night/35 sm:p-4">
-        <FormSectionHeading icon={Tag} title="Etiquetas" description="Ayudan a que el producto aparezca en las búsquedas." />
+        <FormSectionHeading icon={Tag} title="Etiquetas" description="Agrega al menos una para que el producto aparezca en las búsquedas." required />
         {form.tags.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-1.5">
             {form.tags.map((tag) => (
@@ -562,19 +601,19 @@ export default function ProductForm({ categories, brands = [], initialValues, su
 
       {/* Especificaciones */}
       <section id="product-specifications" className="rounded-xl2 border border-paper-line bg-paper/70 p-3 dark:border-night-line dark:bg-night/35 sm:p-4">
-        <FormSectionHeading icon={List} title="Especificaciones" description="Completa pares de etiqueta y valor. Puedes quitar los que no apliquen." />
+        <FormSectionHeading icon={List} title="Especificaciones" description="Completa al menos dos pares de etiqueta y valor." required />
         <div className="flex flex-col gap-2">
           {form.specifications.map((spec, i) => (
             <div key={i} className="flex items-center gap-2">
               <input
                 className="input-tr w-40 shrink-0"
-                placeholder="Etiqueta (ej: Modelo)"
+                placeholder="Etiqueta * (ej: Modelo)"
                 value={spec.label}
                 onChange={(e) => setSpecAt(i, 'label', e.target.value)}
               />
               <input
                 className="input-tr flex-1"
-                placeholder="Valor"
+                placeholder="Valor *"
                 value={spec.value}
                 onChange={(e) => setSpecAt(i, 'value', e.target.value)}
               />
