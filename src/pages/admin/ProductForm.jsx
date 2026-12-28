@@ -314,7 +314,7 @@ export default function ProductForm({ categories, initialValues, submitting, onS
   return (
     <form
       onSubmit={handleSubmit}
-      className={`product-editor-form mx-auto flex w-full max-w-5xl flex-col gap-3 rounded-2xl border bg-white p-3 shadow-card dark:bg-night-surface dark:shadow-card-dark sm:p-4 ${
+      className={`product-editor-form flex w-full flex-col gap-3 rounded-2xl border bg-white p-3 shadow-card dark:bg-night-surface dark:shadow-card-dark sm:p-4 ${
         isCreate
           ? 'border-route/50 dark:border-route/60'
           : 'border-paper-line dark:border-night-line'
@@ -348,11 +348,11 @@ export default function ProductForm({ categories, initialValues, submitting, onS
       {/* Datos principales */}
       <section id="product-main" className="rounded-xl2 border border-route/30 bg-gradient-to-br from-route-soft/40 via-white to-white p-3 shadow-sm dark:from-route-softDark/30 dark:via-night-surface dark:to-night-surface sm:p-4">
         <FormSectionHeading icon={Package} title="Datos principales" description="Nombre, categoría, precio de venta y costo de compra son obligatorios. La ganancia se calcula sola." required />
-        <div className="grid grid-cols-1 gap-x-3 gap-y-3 sm:grid-cols-2 lg:grid-cols-12">
-          <FormField label="Nombre del producto" required className="sm:col-span-2 lg:col-span-8">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
+          <FormField label="Nombre del producto" required>
             <input className="input-tr" placeholder="Ej: Cable USB-C 240W" value={form.name} onChange={set('name')} maxLength={200} autoFocus={isCreate} />
           </FormField>
-          <FormField label="Categoría" required className="lg:col-span-4">
+          <FormField label="Categoría" required>
             <select className="input-tr" value={form.category} onChange={set('category')} required>
               {!categories.length && <option value="">Sin categorías</option>}
               {form.category && !categories.some((category) => category.slug === form.category) && (
@@ -363,7 +363,9 @@ export default function ProductForm({ categories, initialValues, submitting, onS
               ))}
             </select>
           </FormField>
-          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_5.5rem] gap-2 sm:col-span-2 lg:col-span-5">
+        </div>
+        <div className="mt-3 flex flex-wrap items-start gap-x-3 gap-y-3">
+          <div className="grid w-full max-w-[24rem] grid-cols-[minmax(0,1fr)_5.5rem] gap-2">
             <FormField label="Precio de venta (S/)" required help="Precio que verá el cliente en la tienda y en Vender.">
               <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.price} onChange={set('price')} required />
             </FormField>
@@ -385,19 +387,21 @@ export default function ProductForm({ categories, initialValues, submitting, onS
               </output>
             </div>
           </div>
-          <FormField label="Costo de compra (S/)" required help="Obligatorio. Se usa para calcular la ganancia." className="lg:col-span-3">
+          <FormField label="Costo de compra (S/)" required help="Obligatorio. Se usa para calcular la ganancia." className="w-full sm:w-48">
             <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.cost} onChange={set('cost')} required />
           </FormField>
-          <FormField label="Antes de (S/)" help="Opcional. Precio tachado si está en oferta." className="lg:col-span-2">
+          <FormField label="Antes de (S/)" help="Opcional. Precio tachado si está en oferta." className="w-full sm:w-40">
             <input type="number" min="0" step="0.01" inputMode="decimal" className="input-tr" placeholder="0.00" value={form.compareAtPrice} onChange={set('compareAtPrice')} />
           </FormField>
-          <FormField label={isCreate ? 'Stock inicial' : 'Existencias'} help={isCreate ? 'Cantidad disponible al crear el producto.' : 'Cambia el stock solo si necesitas corregirlo.'} className="lg:col-span-2">
+          <FormField label={isCreate ? 'Stock inicial' : 'Existencias'} help={isCreate ? 'Cantidad disponible al crear el producto.' : 'Cambia el stock solo si necesitas corregirlo.'} className="w-full sm:w-32">
             <input type="number" min="0" step="1" inputMode="numeric" className="input-tr" placeholder="0" value={form.stock} onChange={set('stock')} />
           </FormField>
-          <FormField label="Motivo si cambia el stock" className="sm:col-span-2 lg:col-span-5" help={isCreate ? 'Obligatorio si el stock inicial es mayor que cero.' : 'Obligatorio si cambias las existencias.'}>
+        </div>
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <FormField label="Motivo si cambia el stock" className="w-full sm:w-96" help={isCreate ? 'Obligatorio si el stock inicial es mayor que cero.' : 'Obligatorio si cambias las existencias.'}>
             <input className="input-tr" placeholder="Ej: Compra de mercadería, corrección de conteo…" value={form.stockReason} onChange={set('stockReason')} maxLength={240} />
           </FormField>
-          <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-7 lg:items-end">
+          <div className="flex flex-wrap gap-2">
             <label className={`flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm ${form.featured ? 'border-route bg-route-soft/60 dark:bg-route-softDark/40' : 'border-paper-line dark:border-night-line'}`}>
               <input type="checkbox" checked={form.featured} onChange={setChecked('featured')} className="mt-0.5 h-4 w-4 rounded border-paper-line text-route dark:border-night-line" />
               <span><strong className="block text-ink dark:text-paper">Destacado</strong><small className="block text-xs text-ink-soft dark:text-paper/60">Aparece en la sección de destacados.</small></span>
@@ -413,14 +417,14 @@ export default function ProductForm({ categories, initialValues, submitting, onS
       {/* Códigos e identificación */}
       <section id="product-identification" className="rounded-xl2 border border-paper-line bg-paper/70 p-3 dark:border-night-line dark:bg-night/35 sm:p-4">
         <FormSectionHeading icon={Hash} title="Códigos e identificación" description="Sirven para encontrar, escanear o identificar el producto." />
-        <div className="grid grid-cols-1 gap-x-3 gap-y-3 sm:grid-cols-2 lg:grid-cols-12">
-          <FormField label="SKU interno" help="Si lo dejas vacío se genera automáticamente." className="lg:col-span-3">
+        <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+          <FormField label="SKU interno" help="Si lo dejas vacío se genera automáticamente." className="w-full sm:w-56">
             <input className="input-tr font-mono" placeholder="Ej: TR-0001" value={form.sku} onChange={set('sku')} maxLength={40} />
           </FormField>
-          <FormField label="Código de barras" help="Se usa para escanear en Vender. Se conserva con ceros iniciales." className="sm:col-span-2 lg:col-span-5">
+          <FormField label="Código de barras" help="Se usa para escanear en Vender. Se conserva con ceros iniciales." className="w-full sm:w-80">
             <input className="input-tr font-mono" placeholder="Ej: 7501234567890" value={form.barcode} onChange={set('barcode')} maxLength={128} autoComplete="off" />
           </FormField>
-          <FormField label="Marca" help="Usa una marca creada en Admin → Marcas. Vacío quita la marca." className="lg:col-span-4">
+          <FormField label="Marca" help="Usa una marca creada en Admin → Marcas. Vacío quita la marca." className="w-full sm:w-64">
             <input className="input-tr" placeholder="Ej: UGREEN" value={form.brand} onChange={set('brand')} />
           </FormField>
         </div>
